@@ -85,7 +85,16 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.reload()
     page.get_by_label("专业").fill("工业设计")
     page.get_by_label("学历").select_option("本科")
-    page.get_by_label("毕业年月").fill("2028-06")
+    year=page.get_by_label("毕业年份")
+    month=page.get_by_label("毕业月份")
+    page.locator(".graduation .chips button").first.click()
+    assert year.input_value() and month.input_value()=="06"
+    click("清空")
+    assert not year.input_value() and not month.input_value()
+    year.select_option("2028")
+    click("保存并开始")
+    assert month.evaluate("el=>el.validity.valueMissing")
+    month.select_option("06")
     page.get_by_label("意向岗位").fill("设计实习")
     click("保存并开始")
     page.locator("dialog").wait_for(state="detached")
@@ -94,7 +103,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.reload()
     click("基本资料")
     assert page.get_by_label("专业").input_value()=="工业设计"
-    assert page.get_by_label("毕业年月").input_value()=="2028-06"
+    assert year.input_value()=="2028" and month.input_value()=="06"
     click("取消")
     page.get_by_text("示例经历").wait_for()
     box=page.get_by_label("经历描述")
@@ -134,6 +143,51 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.once("dialog",lambda d:d.accept())
     click("删除")
     page.get_by_text("还没有记录",exact=False).wait_for()
+    click("成长首页")
+    box.fill("NovaArk，团队上线了试玩版，我负责用 Godot 制作场景")
+    send.click()
+    click("跳过这个问题")
+    click("核对经历")
+    click("+ Godot")
+    page.get_by_label("技能标签").fill("Godot，godot")
+    click("保存经历")
+    page.get_by_text("最近记录").wait_for()
+    records=lambda:page.request.get(start.ORIGIN+"/records").json()
+    original=records()[0]
+    assert original["skills"]=="Godot"
+    box.fill("novaark 上线了，我用 Python 分析了反馈")
+    link=page.get_by_role("button",name="补充到「NovaArk」")
+    link.click()
+    page.get_by_label("关闭",exact=True).click()
+    assert records()==[original]
+    link.click()
+    click("+ Python")
+    click("确认更新")
+    page.locator("dialog").wait_for(state="detached")
+    updated,=records()
+    assert updated["id"]==original["id"] and updated["version"]==2
+    assert updated["body"].startswith(original["body"]+"\n") and updated["skills"]=="Godot、Python"
+    assert "Python" in updated["mine"] and "Godot" in updated["mine"]
+    stale=page.request.post(start.ORIGIN+"/records",headers={"Origin":start.ORIGIN},data=original)
+    assert stale.status==409 and records()==[updated]
+    box.fill("上次做的游戏发布了，我负责更新教程")
+    send.click()
+    click("跳过这个问题")
+    page.get_by_label("选择要补充的经历").select_option(str(original["id"]))
+    assert "更新教程" in page.get_by_label("我具体").input_value()
+    page.get_by_label("关闭",exact=True).click()
+    assert records()==[updated]
+    page.reload()
+    click("经历库")
+    click("Python · 1")
+    click("NovaArk")
+    click("历史版本 · 1 次更新")
+    page.locator(".history details summary").click()
+    assert original["body"] in page.locator(".history").inner_text()
+    page.once("dialog",lambda d:d.accept())
+    click("删除")
+    page.get_by_text("还没有记录",exact=False).wait_for()
+    assert page.request.get(start.ORIGIN+f"/records/{original['id']}/history").json()==[]
     click("成长首页")
     box.fill("参加比赛，团队收回120份问卷，我负责清洗")
     send.click()

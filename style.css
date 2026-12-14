@@ -75,6 +75,19 @@ textarea{width:100%;display:block;resize:vertical;line-height:1.6}
 .rewrite textarea,.rewrite input{background:white}
 .rewrite textarea{min-height:115px}
 .rewrite button{color:var(--p)}
+.linkRecord,.history{display:grid;gap:8px;padding:14px 16px;background:#f4efff;border-radius:18px;margin:12px 0;font-size:14px;color:#493970;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+.linkRecord button{justify-content:flex-start;background:white;color:var(--p);text-align:left;border-radius:14px;min-width:0}
+.linkRecord button small{margin-left:auto;flex:none}
+.linkRecord button:hover,.skillList button:hover{background:#e8defc}
+.linkRecord select{background:white;width:100%}
+.history{display:block;margin:0}
+.history summary{cursor:pointer}
+.history details{padding-top:12px}
+.history details summary{margin-bottom:8px}
+.history p{white-space:pre-wrap;margin:8px 0}
+.skillList{margin:0 0 16px;overflow-wrap:anywhere}
+.skillList button{border-radius:24px}
+.rewrite .chips:empty{display:none}
 [role=alert]{color:#a03634}
 .send,.primary{background:var(--p);color:white}
 .send{width:46px;height:46px;flex:none}
@@ -98,6 +111,12 @@ form,label{display:grid;gap:7px;font-size:14px}
 form{gap:15px;margin-top:18px}
 .pair,.filter{display:flex;gap:15px}
 .pair label,.filter input{flex:1;min-width:0}
+.graduation{gap:9px}
+.graduation legend{padding:0 0 7px}
+.dateParts{display:grid;grid-template-columns:1.2fr 1fr auto;align-items:center;gap:8px}
+.dateParts button{color:var(--p);padding:7px}
+.graduation .chips{gap:6px}
+.graduation .chips button{font-size:13px;padding:6px 9px;border-radius:20px}
 input,select,form textarea{background:#f0edf7;padding:11px;border-radius:12px;min-width:0}
 input[type=checkbox]{accent-color:var(--p);width:20px;height:20px;margin-right:16px}
 .primary{padding:12px 21px}.filter{margin-bottom:20px}

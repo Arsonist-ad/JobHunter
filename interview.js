@@ -19,7 +19,11 @@ export function interview(kind, turns) {
   const text = turns.map(t => t.answer).filter(Boolean).join('\n')
   const clauses = text.split(/[，。！？；\n]/).map(s=>s.trim()).filter(Boolean)
   const teamPart = s => /我们|团队|全组|小组|队友/.test(s)
-  const mine = clauses.find(s=>!teamPart(s) && /^(我本人|本人|我|个人)?(主要|独立|负责|参与开发|设计了|开发了|完成了|组织了|制作了|担任|用.+做了)/.test(s))
+  const withTool = /^(我本人|本人|我|个人)使?用.+(分析|整理|设计|开发|实现|制作|搭建|编写)了/
+  const mine = clauses.find(s=>!teamPart(s) && (
+    /^(我本人|本人|我|个人)?(主要|独立|负责|参与开发|设计了|开发了|完成了|组织了|制作了|担任|用.+做了)/.test(s)
+    || withTool.test(s)
+  ))
   const answered = key => turns.find(t=>t.key===key)
   const result = /获奖|拿了|等奖|省[一二三]|国[一二三]|交付|上线|发布了|入围|完成了|反馈|考了|\d+\s*(分|人|名|%|％)|还没出|未获奖/.test(text)
   const questions = prompts[kind]

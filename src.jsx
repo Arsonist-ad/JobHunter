@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {House,Layers,FileText,Plus,ArrowUp,ArrowRight,Settings,HardDrive,Search,GraduationCap,Trophy,BriefcaseBusiness,Users,FolderKanban,ChevronRight,X,Trash2,Copy,Check,Download,PenLine,Flower,CodeXml,CalendarDays} from 'lucide-react'
 import './style.css'
 import {prompts,classify,interview} from './interview'
+import {tags,suggestions,related,combine} from './experience'
 
 const kinds=['课程','项目','实习','比赛','活动']
 const icons=[GraduationCap,CodeXml,BriefcaseBusiness,Trophy,Users]
@@ -178,9 +179,35 @@ function Modal({close,children}){
  useEffect(()=>{ref.current.showModal()},[])
  return <dialog ref={ref} onCancel={e=>{e.preventDefault();close()}}><button className="close" aria-label="关闭" onClick={close}><X/></button>{children}</dialog>
 }
+function Graduation({year,month,change}){
+ const now=new Date(),current=now.getFullYear()
+ const nextJune=current+(now.getMonth()>5?1:0)
+ const earlier=Array.from({length:20},(_,i)=>current-1-i)
+ const upcoming=Array.from({length:11},(_,i)=>current+i)
+ if(year&&Number(year)<current-20)earlier.push(Number(year))
+ if(year&&Number(year)>current+10)upcoming.push(Number(year))
+ return <fieldset className="graduation">
+ <legend>毕业年月（预计或实际）</legend>
+ <div className="dateParts">
+ <select aria-label="毕业年份" required={!!month} value={year} onChange={e=>change([e.target.value,month])}>
+ <option value="">选择年份</option>
+ <optgroup label="今年及以后">{upcoming.map(y=><option key={y} value={y}>{y} 年</option>)}</optgroup>
+ <optgroup label="往年">{earlier.map(y=><option key={y} value={y}>{y} 年</option>)}</optgroup>
+ </select>
+ <select aria-label="毕业月份" required={!!year} value={month} onChange={e=>change([year,e.target.value])}>
+ <option value="">选择月份</option>
+ {Array.from({length:12},(_,i)=><option key={i} value={String(i+1).padStart(2,'0')}>{i+1} 月</option>)}
+ </select>
+ <button type="button" disabled={!year&&!month} onClick={()=>change(['',''])}>清空</button>
+ </div>
+ <div className="chips">{[nextJune,nextJune+1,nextJune+2].map(y=>
+ <button key={y} type="button" aria-pressed={year===String(y)&&month==='06'} onClick={()=>change([String(y),'06'])}>{y} 年 6 月</button>)}</div>
+ </fieldset>
+}
 function Profile({initial,done}){
  const first=initial===null
  const [data,setData]=useState(initial||{})
+ const [[year,month],setGraduation]=useState(()=>initial?.graduation?.split('-')||['',''])
  const [saving,setSaving]=useState(false),[error,warn]=useState('')
  function bind(key){
    return {value:data[key]||'',onChange:e=>setData({...data,[key]:e.target.value})}
@@ -198,13 +225,11 @@ function Profile({initial,done}){
  return <Modal close={close}>
  <h2>{first?'先认识一下你':'基本资料'}</h2>
  <p>每项都可以留空。以后可以在页面顶部的「基本资料」里修改。</p>
- <form onSubmit={e=>{e.preventDefault();save(data)}}>
+ <form onSubmit={e=>{e.preventDefault();save({...data,graduation:year&&month?year+'-'+month:''})}}>
  <label>专业<input maxLength={100} placeholder="例如，数字媒体艺术" {...bind('major')}/></label>
- <div className="pair">
  <label>学历<select aria-label="学历" {...bind('degree')}><option value="">暂不填写</option>
  {['专科','本科','硕士','博士','其他'].map(x=><option key={x}>{x}</option>)}</select></label>
- <label>毕业年月（预计或实际）<input type="month" placeholder="2028-06" {...bind('graduation')}/></label>
- </div>
+ <Graduation year={year} month={month} change={setGraduation}/>
  <label>意向岗位<input maxLength={100} placeholder="例如，游戏策划实习" {...bind('goal')}/></label>
  <section className="rewrite">
  <label className="remember"><input type="checkbox" checked={!!data.share} onChange={e=>setData({...data,share:e.target.checked})}/>允许 AI 参考基本资料</label>
@@ -215,7 +240,44 @@ function Profile({initial,done}){
  <button className="primary" disabled={saving}>{first?'保存并开始':'保存资料'}</button></div>
  </form></Modal>
 }
+function LinkRecord({rows,record,review,quick=false}){
+ const matches=related(rows,record)
+ if(!rows.length||quick&&!matches.length)return null
+ return <section className="linkRecord">
+ {matches.length>0&&<><b>可能是这段经历的新进展</b>
+ {matches.slice(0,3).map(({row})=><button type="button" key={row.id} onClick={()=>review(row)}>
+ <Plus size={17}/>补充到「{row.title}」<small>{row.date}</small></button>)}</>}
+ {!quick&&<select aria-label="选择要补充的经历" value="" onChange={e=>review(rows.find(x=>x.id===Number(e.target.value)))}>
+ <option value="" disabled>选择已有经历，合并后核对…</option>
+ {rows.map(x=><option key={x.id} value={x.id}>{x.title} · {x.kind} · {x.date}</option>)}
+ </select>}
+ </section>
+}
+
+function History({id,version}){
+ const [items,showItems]=useState(null)
+ const [failed,mark]=useState(false)
+ async function loadHistory(e){
+   if(!e.currentTarget.open||items)return
+   try{
+     mark(false)
+     const r=await fetch('/records/'+id+'/history')
+     if(!r.ok)throw Error()
+     showItems(await r.json())
+   }catch{mark(true)}
+ }
+ if(!version||version<2)return null
+ return <details className="history" onToggle={loadHistory}>
+ <summary>历史版本 · {version-1} 次更新</summary>
+ {failed?<small>读取失败，收起后可重试。</small>:!items?'正在读取…':items.map(x=>
+ <details key={x.version}><summary>第 {x.version} 版 · {new Date(x.replacedAt).toLocaleString('zh-CN')} 前</summary>
+ <b>{x.title} · {x.kind} · {x.date}</b><p>{x.body}</p>
+ {[['个人贡献',x.mine],['团队成果',x.team],['技能',x.skills],['简历稿',x.polished]].map(([name,text])=>text&&<p key={name}><b>{name}</b>　{text}</p>)}
+ </details>)}</details>
+}
+
 function App(){
+ const [skill,filterSkill]=useState('')
  const [profile,setProfile]=useState(),[editingProfile,openProfile]=useState(false)
  useEffect(()=>{
    fetch('/profile').then(r=>{if(!r.ok)throw Error();return r.json()}).then(value=>{
@@ -225,12 +287,12 @@ function App(){
  const [rows,set]=useState([]),[page,go]=useState(0),[input,type]=useState(''),[draft,edit]=useState(null),[q,search]=useState(''),[filter,pick]=useState('全部'),[settings,show]=useState(false),[error,fail]=useState(''),[busy,wait]=useState(false),[selected,choose]=useState([]),[note,tell]=useState('')
  const names=['成长首页','经历库','简历素材']
  async function load(){
-  try{const r=await fetch('/records');if(!r.ok)throw Error();set(await r.json());fail('')}
+  try{const r=await fetch('/records');if(!r.ok)throw Error();set((await r.json()).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||'')));fail('')}
   catch{fail('无法读取本地档案，请检查服务并刷新。')}
  }
  useEffect(()=>{load()},[])
  useEffect(()=>{const timer=setTimeout(()=>tell(''),2500);return ()=>clearTimeout(timer)},[note])
- function nav(i){go(i);search('');pick('全部')}
+ function nav(i){go(i);search('');pick('全部');filterSkill('')}
  const [topic,setTopic]=useState(''),[turns,setTurns]=useState([])
  const [config,configure]=useState(defaults),[ai,setAI]=useState(null)
  useEffect(()=>{
@@ -281,7 +343,7 @@ function App(){
  function polish(){
    const {kind,title,body,mine,team,polished}=draft
    ask({kind,finish:true,facts:{title,body,mine,team},previous:polished},r=>{
-     edit({...draft,polished:r.polished,skills:r.skills})
+     edit({...draft,polished:r.polished,skills:tags(draft.skills,r.skills).join('、')})
    })
  }
  const feedback=thinking?<Progress stage={stage} cancel={cancel} config={config} task={task}/>:problem&&<p role="alert">{problem} 内容已保留，可以重试。</p>
@@ -299,7 +361,6 @@ function App(){
    requestAnimationFrame(()=>box.current?.focus())
  }
  function send(skip=false,finish=false){
-   if(changing)return
    if(thinking||changing)return
    const answer=skip?'':input.trim()
    if(!answer&&!skip&&!finish)return
@@ -321,22 +382,39 @@ function App(){
    cancel();setAI(null);setTurns([]);type('');setTopic('')
  }
  async function save(del=false){
-   if(del&&!confirm('确定删除这条经历吗？'))return
+   if(del&&!confirm('确定删除这条经历及所有历史版本吗？'))return
    wait(true)
    try{
-    const r=await fetch('/records',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...draft,delete:del})})
+    const r=await fetch('/records',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...draft,skills:tags(draft.skills).join('、'),delete:del})})
+    if(r.status===409||r.status===404){
+      await load()
+      alert('这条经历已在其他页面修改或删除。请复制需要保留的内容，再关闭并重新核对。')
+      return
+    }
     if(!r.ok)throw Error()
     if(draft.fromChat){setAI(null);setTurns([]);setTopic('');type('')}
     if(del)choose(selected.filter(id=>id!==draft.id))
-    edit(null);nav(page);await load();tell(del?'已删除':'已保存到经历库')
+    edit(null);nav(page);await load();tell(del?'已删除':draft.id?'已更新经历':'已保存到经历库')
    }catch{alert('保存失败，请检查本地服务和必填内容。')}
    finally{wait(false)}
  }
- const shown=rows.filter(x=>(filter==='全部'||x.kind===filter)&&[x.body,x.title,x.mine,x.team,x.polished,x.skills].join(' ').includes(q.trim()))
+ const bySkill=new Map()
+ for(const x of rows)for(const tag of tags(x.skills)){
+   const key=tag.normalize('NFKC').toLowerCase()
+   if(!bySkill.has(key))bySkill.set(key,{tag,ids:new Set()})
+   bySkill.get(key).ids.add(x.id)
+ }
+ const shown=rows.filter(x=>(!skill||bySkill.get(skill)?.ids.has(x.id))&&(filter==='全部'||x.kind===filter)&&[x.body,x.title,x.mine,x.team,x.polished,x.skills].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
+ const incoming=session?.record||{body:input.trim(),kind:topic||classify(input)}
+ function review(row){
+   const supplement=session?incoming:interview(row.kind,[{key:'body',answer:incoming.body}]).record
+   const next=row?combine({...blank(),...row},supplement):{...blank(),...incoming,fromChat:true}
+   edit(next)
+ }
  const summary=rows.filter(x=>selected.includes(x.id)&&(x.polished||x.mine)).map(x=>x.title+'\n• '+(x.polished||x.mine)).join('\n\n')
  const field=(key,label,req=false,multi=false)=>{
   const Tag=multi?'textarea':'input'
-  return <label>{label}<Tag required={req} maxLength={multi?4000:100} type={key==='date'?'date':'text'} value={draft[key]} onChange={e=>edit({...draft,[key]:e.target.value})}/></label>
+  return <label>{label}<Tag required={req} disabled={thinking||busy} maxLength={multi?Math.max(40000,draft[key].length):key==='skills'?1000:100} type={key==='date'?'date':'text'} value={draft[key]} onChange={e=>edit({...draft,[key]:e.target.value})}/></label>
  }
  return <><aside><div className="brand"><span>A</span>成长手记</div>
  <button className="fab" onClick={()=>start('')}><Plus/>记录经历</button>
@@ -354,9 +432,12 @@ function App(){
  {turns.map((t,i)=><div className="turn" key={i}>{t.question&&<p>{t.question}</p>}<div>{t.answer||'已跳过'}</div></div>)}
  <div aria-live="polite">{question&&<div className="question"><Flower size={20}/>{question}</div>}</div>
  {!draft&&feedback}
- {session&&!session.next?<>{ai&&<div className="rewrite"><b>简历表达建议</b><p>{ai.record.polished}</p><small>{ai.record.skills}</small></div>}<div className="line"><p>已经整理好了，确认后才会保存。</p><button className="primary" onClick={()=>edit({...blank(),...session.record,fromChat:true})}>核对经历<ArrowRight size={18}/></button></div></>:!thinking&&<>
+ {session&&!session.next?<>{ai&&<div className="rewrite"><b>简历表达建议</b><p>{ai.record.polished}</p><small>{ai.record.skills}</small></div>}
+ <LinkRecord rows={rows} record={incoming} review={review}/>
+ <div className="line"><p>{rows.length?'也可以单独保存为新经历。':'已经整理好了，确认后才会保存。'}</p><button className="primary" onClick={()=>review()}>{rows.length?'核对新经历':'核对经历'}<ArrowRight size={18}/></button></div></>:!thinking&&<>
  {session&&config.enabled&&<button onClick={()=>send(false,true)}>直接生成润色稿</button>}
  <textarea ref={box} maxLength={4000} aria-label={session?'回答问题':'经历描述'} placeholder={question?'写下你的回答，Shift + 回车换行…':'最近做了什么？聊聊你的课程、项目或实习…'} value={input} onChange={e=>type(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();if(!e.repeat)send()}}}/>
+ {!session&&input.trim()&&<LinkRecord quick rows={rows} record={incoming} review={review}/>}
  <div className="line actions">{session?<button disabled={!!input.trim()} onClick={()=>send(true)}>跳过这个问题</button>:<div className="chips">{kinds.map((k,i)=>{const Icon=icons[i];return <button key={k} aria-pressed={topic===k} onClick={()=>setTopic(topic===k?'':k)}><Icon size={17}/>{k}</button>})}</div>}
  <fieldset className="modelbar" disabled={changing}><Controls config={config} update={update} open={()=>show(true)}/>
  <button className="send" aria-label="发送" disabled={!input.trim()} onClick={()=>send()}><ArrowUp/></button></fieldset></div></>}</section>
@@ -364,6 +445,8 @@ function App(){
  <div className="line heading"><h2>{page===0?(rows.length?'最近记录':'示例经历'):page===1?'全部经历 · '+rows.length:'选择个人贡献'}</h2>
  {!page&&rows.length>0?<button onClick={()=>nav(1)}>查看全部<ArrowRight size={17}/></button>:!page?<small>点击示例，试着改写</small>:<button onClick={()=>start('')}><Plus size={18}/>新增经历</button>}</div>
  {page===1&&<div className="line filter"><Search/><input placeholder="搜索经历或关键词" value={q} onChange={e=>search(e.target.value)}/><select aria-label="筛选类别" value={filter} onChange={e=>pick(e.target.value)}>{['全部',...kinds].map(k=><option key={k}>{k}</option>)}</select></div>}
+ {page===1&&bySkill.size>0&&<div className="chips skillList"><button aria-pressed={!skill} onClick={()=>filterSkill('')}>全部技能</button>
+ {[...bySkill].map(([key,{tag,ids}])=><button key={key} aria-pressed={skill===key} onClick={()=>filterSkill(skill===key?'':key)}>{tag} · {ids.size}</button>)}</div>}
  {page===2&&<p>优先使用确认过的润色稿，没有润色稿时使用个人贡献。</p>}
  <section className="list">
  {(page?shown:rows.length?rows.slice(0,4):examples).map((x,i)=>{
@@ -374,7 +457,9 @@ function App(){
  {!!page&&!shown.length&&<p>{rows.length?'没有匹配的经历，换个关键词试试。':'还没有记录，点击「新增经历」开始。'}</p>}</section>
  {page===2&&summary&&<section className="summary"><pre>{summary}</pre><button className="primary" onClick={async()=>{try{await navigator.clipboard.writeText(summary);tell('已复制')}catch{tell('请选中文字手动复制')}}}><Copy/>复制素材</button></section>}
  </article></main>
- {draft&&<Modal close={()=>{cancel();edit(null)}}><h2>{draft.id?'编辑经历':'确认经历'}</h2><form onSubmit={e=>{e.preventDefault();if(!thinking)save()}}>
+ {draft&&<Modal close={()=>{if(!busy){cancel();edit(null)}}}><h2>{draft.id?(draft.fromChat?'核对更新':'编辑经历'):'确认经历'}</h2><form onSubmit={e=>{e.preventDefault();if(!thinking&&!busy)save()}}>
+ {draft.id&&draft.fromChat&&<section className="rewrite"><b>本次补充 · {draft.title}</b><p>{incoming.body}</p><small>下方是合并稿，保留原日期。请核对个人贡献和简历稿。{config.enabled?'点击 AI 润色会把合并后的经历发给所选模型。':''}</small></section>}
+ {draft.id&&<History id={draft.id} version={draft.version}/>}
  <fieldset disabled={thinking}>
  {field('body','经历描述',true,true)}{field('title','标题',true)}
  <div className="pair"><label>类别<select value={draft.kind} onChange={e=>edit({...draft,kind:e.target.value})}>{kinds.map(k=><option key={k}>{k}</option>)}</select></label>{field('date','日期',true)}</div>
@@ -382,12 +467,15 @@ function App(){
  {field('team','团队成果（选填）',false,true)}
  </fieldset>
  {feedback}
- {(config.enabled||draft.polished)&&<section className="rewrite">
- {field('polished','简历润色稿',false,true)}
+ <section className="rewrite">
  {field('skills','技能标签')}
+ <small>用顿号或逗号分隔。{suggestions(draft).length>0?'从描述中识别到以下词语，点选你掌握的技能。':''}</small>
+ <div className="chips">{suggestions(draft).map(tag=><button disabled={thinking||busy} key={tag} type="button" onClick={()=>edit({...draft,skills:tags(draft.skills,tag).join('、')})}>+ {tag}</button>)}</div>
+ {(config.enabled||draft.polished)&&<>
+ {field('polished','简历润色稿',false,true)}
  <small>请核对数字和个人分工，保存后将优先使用此稿。</small>
- {config.enabled&&<button type="button" disabled={thinking||busy} onClick={polish}><Flower/>{draft.polished?'重新生成':'AI 润色'}</button>}</section>}
- <div className="line">{draft.id?<button type="button" disabled={busy||thinking} onClick={()=>save(true)}><Trash2 size={18}/>删除</button>:<small>保存前请核对内容</small>}<button className="primary" disabled={busy||thinking||!draft.title.trim()||!draft.body.trim()}><Check/>保存经历</button></div></form></Modal>}
+ {config.enabled&&<button type="button" disabled={thinking||busy} onClick={polish}><Flower/>{draft.polished?'重新生成':'AI 润色'}</button>}</>}</section>
+ <div className="line">{draft.id&&!draft.fromChat?<button type="button" disabled={busy||thinking} onClick={()=>save(true)}><Trash2 size={18}/>删除</button>:<small>保存前请核对内容</small>}<button className="primary" disabled={busy||thinking||!draft.title.trim()||!draft.body.trim()}><Check/>{draft.id&&draft.fromChat?'确认更新':'保存经历'}</button></div></form></Modal>}
  {editingProfile&&<Profile initial={profile} done={value=>{
    if(value!==undefined)setProfile(value)
    openProfile(false)

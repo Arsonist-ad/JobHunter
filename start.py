@@ -7,6 +7,7 @@ import tempfile
 import secrets
 import os
 import sqlite3
+from datetime import datetime
 import re
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +27,9 @@ def init_db():
     DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(DB)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS record_history(
+            record_id INTEGER NOT NULL, version INTEGER NOT NULL, replaced_at TEXT NOT NULL,
+            payload TEXT NOT NULL, PRIMARY KEY(record_id,version))""")
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='profile'").fetchone():
             db.execute("CREATE TABLE profile(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)")
             if existing:
@@ -127,6 +131,11 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError,ValueError):
                 return self.send_error(500)
             return self.send_data(json.dumps(public_config(cfg)).encode())
+        if re.fullmatch(r"/records/[0-9]{1,18}/history", self.path):
+            with closing(sqlite3.connect(DB)) as db:
+                rows=db.execute("SELECT version,replaced_at,payload FROM record_history WHERE record_id=? ORDER BY version DESC",
+                                (int(self.path.split('/')[2]),))
+                return self.send_data(json.dumps([dict(json.loads(p),version=v,replacedAt=t) for v,t,p in rows]).encode())
         if self.path == "/records":
             with closing(sqlite3.connect(DB)) as db:
                 rows = db.execute("SELECT id, payload FROM records ORDER BY id DESC")
@@ -196,7 +205,17 @@ class Handler(BaseHTTPRequestHandler):
             if rid is not None and type(rid) is not int:
                 raise ValueError
             with closing(sqlite3.connect(DB)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                if rid is not None:
+                    row=db.execute("SELECT payload FROM records WHERE id=?", (rid,)).fetchone()
+                    if not row:
+                        return self.send_error(404)
+                    previous=json.loads(row[0])
+                    version=previous.get("version",1)
+                    if data.get("version",1)!=version:
+                        return self.send_error(409)
                 if data.get("delete") is True:
+                    db.execute("DELETE FROM record_history WHERE record_id=?", (rid,))
                     result = db.execute("DELETE FROM records WHERE id=?", (rid,))
                 else:
                     fields = {k:data[k].strip() for k in ("title","body","kind","date","mine","team")}
@@ -204,6 +223,12 @@ class Handler(BaseHTTPRequestHandler):
                     fields["skills"] = data.get("skills","").strip()
                     if not all(fields[k] for k in ("title","body","kind","date")):
                         raise ValueError
+                    now=datetime.now().astimezone().isoformat(timespec="seconds")
+                    if rid is not None:
+                        if all(previous.get(k,"")==v for k,v in fields.items()):
+                            return self.send_data(b'{}')
+                        db.execute("INSERT INTO record_history VALUES(?,?,?,?)",(rid,version,now,row[0]))
+                    fields.update(version=1 if rid is None else version+1,updatedAt=now)
                     payload = json.dumps(fields, ensure_ascii=False)
                     if rid is None:
                         result = db.execute("INSERT INTO records(payload) VALUES (?)", (payload,))
