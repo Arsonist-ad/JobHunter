@@ -1,0 +1,7 @@
+{
+  "name":"a-career",
+  "private":true,
+  "scripts":{"build":"vite build"},
+  "dependencies":{"react":"^19.2.0","react-dom":"^19.2.0","lucide-react":"latest"},
+  "devDependencies":{"vite":"^8.4.3"}
+}

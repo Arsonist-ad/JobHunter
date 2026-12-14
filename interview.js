@@ -1,0 +1,38 @@
+export const prompts = {
+  课程: ['最近学了哪门课？', '这门课里，你完成了什么作业或实践？', '有什么成绩、反馈或学会的新技能？'],
+  项目: ['你做了什么项目？想解决什么问题？', '你具体负责哪个部分，用了什么方法？', '项目最后交付了什么，有人试用过吗？'],
+  实习: ['你在哪个团队实习，担任什么岗位？', '实习期间，你独立负责过哪项任务？', '这项工作带来了什么变化或反馈？'],
+  比赛: ['你参加了什么比赛？', '比赛中你负责哪一部分？', '比赛结果怎么样，有获奖或作品吗？'],
+  活动: ['你参加或组织了什么活动？', '你在活动中承担了什么职责？', '有多少人参与，或者收到了什么反馈？']
+}
+
+export function classify(text) {
+  if (/比赛|竞赛|获奖|大赛|数模|挑战杯/.test(text)) return '比赛'
+  if (/实习/.test(text)) return '实习'
+  if (/课程|成绩|作业|考了|学分|这门课/.test(text)) return '课程'
+  if (/社团|活动|志愿|义卖/.test(text)) return '活动'
+  return '项目'
+}
+
+export function interview(kind, turns) {
+  const first = turns[0].answer
+  const text = turns.map(t => t.answer).filter(Boolean).join('\n')
+  const clauses = text.split(/[，。！？；\n]/).map(s=>s.trim()).filter(Boolean)
+  const teamPart = s => /我们|团队|全组|小组|队友/.test(s)
+  const mine = clauses.find(s=>!teamPart(s) && /^(我本人|本人|我|个人)?(主要|独立|负责|参与开发|设计了|开发了|完成了|组织了|制作了|担任|用.+做了)/.test(s))
+  const answered = key => turns.find(t=>t.key===key)
+  const result = /获奖|拿了|等奖|省[一二三]|国[一二三]|交付|上线|发布了|入围|完成了|反馈|考了|\d+\s*(分|人|名|%|％)|还没出|未获奖/.test(text)
+  const questions = prompts[kind]
+  let next = null
+  if (!answered('mine') && !mine) next = {key:'mine', question:questions[1]}
+  else if (!answered('result') && !result) next = {key:'result', question:questions[2]}
+  else if (!answered('detail') && turns.length===1)
+    next = {key:'detail',question:'还有什么想保留的细节？比如作品链接、使用的工具或具体数据。'}
+  const contribution = answered('mine')?.answer
+  const title = first.split(/[，。！；\n]/)[0].trim().slice(0,32) || kind
+  return {next, record:{
+    title,kind,body:text,
+    mine:contribution && !teamPart(contribution) ? contribution : mine || '',
+    team:clauses.filter(s=>teamPart(s)&&!/我负责|我主要/.test(s)).join('；')
+  }}
+}

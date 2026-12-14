@@ -1,0 +1,299 @@
+import sys, threading, sqlite3
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import start
+import json
+from unittest.mock import patch
+import model as adapter
+from http.server import BaseHTTPRequestHandler
+
+assert "身份验证" in adapter.codex_issue("unexpected status 401")
+assert "受限" in adapter.codex_issue("HTTP 429")
+assert "默认模型" in adapter.codex_issue("model_not_found")
+assert not adapter.codex_issue("read 403 bytes")
+
+with patch.object(adapter.http.client,"HTTPSConnection") as transport, patch.object(adapter.time,"sleep"):
+    conn=transport.return_value
+    conf=dict(base="https://mock.invalid/v1",key="test-only",model="fixture",effort="medium")
+    conn.connect.side_effect=[OSError(),OSError(),None]
+    conn.getresponse.return_value.status=401
+    stages=[]
+    assert "401" in adapter.generate(conf,stages.append)["error"]
+    assert "正在重连 1/2" in stages and "正在重连 2/2" in stages
+    assert conn.request.call_count==1
+    assert json.loads(conn.request.call_args.args[2])["reasoning_effort"]=="medium"
+    conn.connect.side_effect=None
+    conn.getresponse.side_effect=ConnectionResetError()
+    try:
+        adapter.generate({**conf,"effort":""})
+    except ConnectionResetError:
+        pass
+    else:
+        raise AssertionError("missing disconnect")
+    assert conn.request.call_count==2
+    assert "reasoning_effort" not in json.loads(conn.request.call_args.args[2])
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert self.path=="/v1/chat/completions"
+        payload=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert payload["model"]=="fixture"
+        if self.headers.get("Authorization")!="Bearer test-only":
+            return self.send_error(401)
+        ctx=json.loads(payload["messages"][1]["content"])
+        assert "key" not in ctx and "profile" not in ctx
+        q = "你在公众号负责什么？" if not ctx["finish"] and len(ctx["turns"])==1 else ""
+        draft=dict(question=q,title="社团公众号",mine="排版",team="",skills=["内容排版"],
+                   polished="承担公众号图文排版。" if ctx.get("previous") else "负责公众号排版。")
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({"usage":{"prompt_tokens":80,"completion_tokens":20},"choices":[{"message":{"content":json.dumps(draft)}}]}).encode())
+
+with TemporaryDirectory() as tmp, sync_playwright() as pw:
+    start.DB = Path(tmp)/"test.db"
+    db=sqlite3.connect(start.DB)
+    db.execute("CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
+    db.close()
+    start.init_db()
+    assert start.read_profile()=={}
+    start.DB=Path(tmp)/"fresh"/"records.db"
+    start.init_db()
+    start.init_db()
+    assert start.read_profile() is None
+    server=start.ThreadingHTTPServer((start.HOST,0),start.Handler)
+    start.PORT=server.server_port
+    start.ORIGIN=f"http://127.0.0.1:{start.PORT}"
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    browser=pw.chromium.launch(args=["--disable-gpu","--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-dev-shm-usage","--no-zygote","--single-process"])
+    page=browser.new_page(viewport={"width":1340,"height":880})
+    page.set_default_timeout(15000)
+    page.on("pageerror",lambda e: print(e))
+    page.goto(start.ORIGIN)
+    click=lambda text:page.get_by_text(text,exact=True).first.click()
+    click("跳过")
+    page.locator("dialog").wait_for(state="detached")
+    start.init_db()
+    assert start.read_profile()=={}
+    page.reload()
+    click("基本资料")
+    click("取消")
+    start.DB=Path(tmp)/"second"/"records.db"
+    start.init_db()
+    page.reload()
+    page.get_by_label("专业").fill("工业设计")
+    page.get_by_label("学历").select_option("本科")
+    page.get_by_label("毕业年月").fill("2028-06")
+    page.get_by_label("意向岗位").fill("设计实习")
+    click("保存并开始")
+    page.locator("dialog").wait_for(state="detached")
+    start.init_db()
+    assert start.read_profile()==dict(major="工业设计",degree="本科",graduation="2028-06",goal="设计实习")
+    page.reload()
+    click("基本资料")
+    assert page.get_by_label("专业").input_value()=="工业设计"
+    assert page.get_by_label("毕业年月").input_value()=="2028-06"
+    click("取消")
+    page.get_by_text("示例经历").wait_for()
+    box=page.get_by_label("经历描述")
+    send=page.get_by_role("button",name="发送",exact=True)
+    assert send.is_disabled()
+    box.fill("草稿")
+    for kind, expected in zip("课程 项目 实习 比赛 活动".split(),["哪门课","什么项目","什么岗位","什么比赛","什么活动"]):
+        click(kind)
+        assert expected in page.locator(".question").inner_text()
+        assert box.input_value()=="草稿" and not page.locator("dialog").count()
+    click("活动")
+    box.fill("参加比赛，团队收回120份问卷")
+    box.press("Shift+Enter")
+    assert "\n" in box.input_value()
+    box.press("Enter")
+    assert "负责哪一部分" in page.locator(".question").inner_text()
+    page.get_by_label("回答问题").fill("清洗问卷")
+    send.click()
+    assert "比赛结果" in page.locator(".question").inner_text()
+    click("跳过这个问题")
+    click("核对经历")
+    assert page.get_by_label("我具体").input_value()=="清洗问卷"
+    assert page.get_by_label("团队成果").input_value()=="团队收回120份问卷"
+    click("保存经历")
+    page.get_by_text("最近记录").wait_for()
+    page.reload()
+    click("经历库")
+    page.get_by_placeholder("搜索经历或关键词").fill("清洗")
+    click("参加比赛")
+    page.get_by_label("标题").fill("数学竞赛")
+    click("保存经历")
+    page.get_by_text("数学竞赛").wait_for()
+    click("简历素材")
+    page.get_by_role("checkbox").check()
+    assert page.locator("pre").inner_text()=="数学竞赛\n• 清洗问卷"
+    click("数学竞赛")
+    page.once("dialog",lambda d:d.accept())
+    click("删除")
+    page.get_by_text("还没有记录",exact=False).wait_for()
+    click("成长首页")
+    box.fill("参加比赛，团队收回120份问卷，我负责清洗")
+    send.click()
+    assert "比赛结果" in page.locator(".question").inner_text()
+    page.reload()
+    model=start.ThreadingHTTPServer((start.HOST,0),Fixture)
+    threading.Thread(target=model.serve_forever,daemon=True).start()
+    click("配置 AI")
+    page.locator(".storage summary").click()
+    page.get_by_text(str(start.DB.resolve()),exact=True).wait_for()
+    page.get_by_text("AI 配置 · 未保存",exact=True).wait_for()
+    page.locator(".storage summary").click()
+    vendor=page.get_by_label("服务商",exact=True)
+    names=page.get_by_label("模型名称",exact=True)
+    assert vendor.input_value()=="https://api.openai.com/v1"
+    vendor.select_option("https://api.deepseek.com")
+    assert names.input_value()=="deepseek-flash"
+    names.select_option("deepseek-v4-pro")
+    page.get_by_label("API Key").fill("test-only")
+    vendor.select_option("https://open.bigmodel.cn/api/paas/v4")
+    assert page.get_by_label("API Key").input_value()==""
+    assert names.input_value()=="glm-5.3-flash"
+    names.select_option("custom")
+    page.get_by_label("自定义模型 ID").fill("example")
+    vendor.select_option("")
+    page.get_by_label("服务地址").fill(f"http://127.0.0.1:{model.server_port}/v1")
+    page.get_by_label("模型名称").fill("fixture")
+    click("启用 AI")
+    box.fill("帮社团做了公众号")
+    send.click()
+    page.get_by_text("HTTP 401",exact=False).wait_for()
+    assert box.input_value()=="帮社团做了公众号"
+    page.get_by_role("button",name="AI 已启用").click()
+    page.get_by_label("API Key").fill("test-only")
+    click("启用 AI")
+    send.click()
+    page.get_by_text("你在公众号负责什么？").wait_for()
+    page.get_by_label("回答问题").fill("排版")
+    send.click()
+    page.get_by_text("负责公众号排版。",exact=True).wait_for()
+    click("核对经历")
+    assert page.request.get(start.ORIGIN+"/records").json()==[]
+    click("重新生成")
+    from playwright.sync_api import expect
+    expect(page.get_by_label("简历润色稿")).to_have_value("承担公众号图文排版。")
+    page.get_by_label("简历润色稿").fill("负责社团公众号图文排版。")
+    click("保存经历")
+    page.get_by_text("最近记录").wait_for()
+    page.reload()
+    page.get_by_text("配置 AI").wait_for()
+    saved=page.request.get(start.ORIGIN+"/records").json()[0]
+    assert "test-only" not in str(saved) and saved["body"]=="帮社团做了公众号\n排版"
+    assert saved["skills"]=="内容排版"
+    click("简历素材")
+    page.get_by_role("checkbox").check()
+    assert page.locator("pre").inner_text()=="社团公众号\n• 负责社团公众号图文排版。"
+    click("设置")
+    vendor.select_option("")
+    page.get_by_label("服务地址").fill(f"http://127.0.0.1:{model.server_port}/v1")
+    page.get_by_label("模型名称").fill("fixture")
+    page.get_by_label("API Key").fill("test-only")
+    page.get_by_label("在这台电脑上记住配置").check()
+    click("启用 AI")
+    click("成长首页")
+    page.get_by_role("button",name="AI 已启用").wait_for()
+    cfg=start.DB.with_name("model.json")
+    assert cfg.stat().st_mode & 0o077 == 0
+    public=page.request.get(start.ORIGIN+"/config").json()
+    assert public["hasKey"] and "test-only" not in str(public)
+    page.reload()
+    page.get_by_role("button",name="AI 已启用").click()
+    assert not page.get_by_label("API Key").input_value()
+    page.locator(".storage summary").click()
+    page.get_by_text(str(cfg.resolve()),exact=True).wait_for()
+    assert "明文密钥" in page.locator(".storage").inner_text()
+    assert "test-only" not in page.locator(".storage").inner_text()
+    page.locator(".storage summary").click()
+    page.get_by_label("服务地址").fill("https://other.invalid/v1")
+    assert page.get_by_role("button",name="启用 AI",exact=True).is_disabled()
+    page.get_by_label("关闭",exact=True).click()
+    box.fill("帮社团做了公众号")
+    send.click()
+    page.get_by_text("你在公众号负责什么？").wait_for()
+    page.get_by_role("button",name="AI 已启用").click()
+    click("清除 AI 配置")
+    page.get_by_text("配置 AI").wait_for()
+    assert not cfg.exists()
+    assert len(page.request.get(start.ORIGIN+"/records").json())==1
+    def fake_codex(args,**kw):
+        if args[1:] == ["login","status"]:
+            return adapter.subprocess.CompletedProcess(args,0,b"",b"Logged in using ChatGPT")
+        assert "--ephemeral" in args and "read-only" in args and "test-only" not in str(kw["input"])
+        assert "OPENAI_API_KEY" not in kw["env"]
+        assert args[args.index("--model")+1]=="gpt-6.2-sol"
+        assert 'model_reasoning_effort="high"' in args
+        for part in ("帮社团做了公众号","你在公众号负责什么？","负责排版","工业设计","2028-06"):
+            assert part in kw["input"].decode()
+        Path(args[args.index("--output-last-message")+1]).write_text(json.dumps(dict(
+            question="",title="公众号",mine="排版",team="",skills=[],polished="完成社团公众号排版。")))
+        return adapter.subprocess.CompletedProcess(args,0,b'{"type":"turn.completed","usage":{"input_tokens":12,"output_tokens":8}}')
+    import io,time
+    class Stream(io.BytesIO):
+        def __iter__(self):
+            yield b'{"type":"error","message":"Reconnecting... 2/5"}\n'
+            time.sleep(1.6)
+            yield b'{"type":"turn.completed","usage":{"input_tokens":12,"output_tokens":8}}\n'
+    class Process:
+        def __init__(self,args,**kw):
+            class Input(io.BytesIO):
+                def close(self):
+                    if not self.closed:
+                        fake_codex(args,input=self.getvalue(),env=kw["env"])
+                    super().close()
+            self.stdin,self.stdout,self.stderr=Input(),Stream(),io.BytesIO()
+        def wait(self,timeout=None):return 0
+        def poll(self):return 0
+    with patch.object(start.shutil,"which",return_value="/mock/codex"),patch.object(adapter.subprocess,"run",fake_codex),patch.object(adapter.subprocess,"Popen",Process):
+        page.reload()
+        page.get_by_role("button",name="配置 AI").click()
+        vendor.select_option("")
+        page.get_by_label("服务地址").fill(f"http://127.0.0.1:{model.server_port}/v1")
+        page.get_by_label("模型名称").fill("fixture")
+        page.get_by_label("API Key").fill("test-only")
+        click("启用 AI")
+        box.fill("帮社团做了公众号")
+        send.click()
+        page.get_by_text("你在公众号负责什么？").wait_for()
+        page.get_by_role("button",name="AI 已启用").click()
+        click("本机 Codex")
+        page.get_by_label("模型版本").select_option("gpt-6-luna")
+        click("启用 AI")
+        picker=page.get_by_label("当前模型")
+        expect(picker).to_have_value("gpt-6-luna")
+        picker.select_option("gpt-6.2-sol")
+        expect(picker).to_have_value("gpt-6.2-sol")
+        page.get_by_label("思考强度").select_option("high")
+        expect(page.get_by_label("思考强度")).to_have_value("high")
+        assert "key" not in json.loads(cfg.read_text())
+        click("基本资料")
+        page.get_by_label("允许 AI 参考基本资料").check()
+        click("保存资料")
+        page.locator("dialog").wait_for(state="detached")
+        page.get_by_label("回答问题").fill("负责排版")
+        send.click()
+        page.get_by_role("progressbar").wait_for()
+        page.get_by_text("Codex 正在重连 2/5").wait_for()
+        page.get_by_text("1 秒",exact=True).wait_for()
+        page.get_by_text("完成社团公众号排版。",exact=True).wait_for()
+        assert "120 tokens" in page.locator(".meter").inner_text()
+        click("设置")
+        page.get_by_role("button",name="API Key",exact=True).click()
+        assert names.input_value()==""
+        assert vendor.input_value()=="https://api.openai.com/v1"
+    model.shutdown()
+    with patch.object(adapter.subprocess,"run",return_value=adapter.subprocess.CompletedProcess([],0,b"",b"Logged in using an API key")) as mock:
+        with patch.object(adapter.shutil,"which",return_value="/mock/codex"):
+            assert "未确认" in adapter.generate({"provider":"codex"})["error"]
+            assert mock.call_count==1
+    model.server_close()
+    print("PASS")
+    browser.close()
+    server.shutdown()
+    server.server_close()

@@ -1,0 +1,227 @@
+"""Serve the built UI and a local, single-user experience library."""
+import json
+import http.client
+from model import generate, validate, EFFORTS
+import shutil
+import tempfile
+import secrets
+import os
+import sqlite3
+import re
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from contextlib import closing
+
+DIST = Path(__file__).resolve().parent / "dist"
+DATA = Path(os.getenv("A_DATA_DIR") or Path.home() / ".a-career")
+DB = DATA / "records.db"
+HOST = "127.0.0.1"
+PORT = int(os.getenv("A_PORT", "8767"))
+ORIGIN = f"http://{HOST}:{PORT}"
+
+
+def init_db():
+    existing = DB.exists()
+    DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='profile'").fetchone():
+            db.execute("CREATE TABLE profile(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)")
+            if existing:
+                db.execute("INSERT INTO profile VALUES(1,'{}')")
+
+
+def read_profile():
+    with closing(sqlite3.connect(DB)) as db:
+        row = db.execute("SELECT payload FROM profile WHERE id=1").fetchone()
+        return json.loads(row[0]) if row else None
+
+
+def save_profile(data):
+    fields = {}
+    for key in ("major","degree","graduation","goal"):
+        value = data.get(key,"").strip()
+        if len(value)>100:
+            raise ValueError
+        if value:
+            fields[key]=value
+    if "graduation" in fields and not re.fullmatch(r"[1-9][0-9]{3}-(0[1-9]|1[0-2])",fields["graduation"]):
+        raise ValueError
+    if fields and data.get("share") is True:
+        fields["share"]=True
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("INSERT OR REPLACE INTO profile VALUES(1,?)",(json.dumps(fields),))
+    return fields
+
+
+def read_config():
+    path = DB.with_name("model.json")
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf8"))
+
+
+def public_config(cfg):
+    return {**{k:v for k,v in cfg.items() if k in ("provider","base","model","revision","effort")},
+            "enabled":bool(cfg),"hasKey":bool(cfg.get("key")),"codexAvailable":bool(shutil.which("codex"))}
+
+
+def save_config(data):
+    path = DB.with_name("model.json")
+    if not data.get("enabled"):
+        path.unlink(missing_ok=True)
+        return public_config({})
+    cfg = {"provider":data["provider"],"revision":secrets.token_hex(16)}
+    cfg["effort"]=data.get("effort","")
+    if cfg["effort"] not in EFFORTS:
+        raise ValueError
+    if cfg["provider"] == "api":
+        cfg.update({k:data[k].strip() for k in ("base","model","key")})
+        if not cfg["key"] and data.get("revision"):
+            old = read_config()
+            if old.get("revision")==data["revision"] and old.get("base")==cfg["base"]:
+                cfg["key"] = old["key"]
+        validate(cfg)
+    elif cfg["provider"] != "codex" or not shutil.which("codex"):
+        raise ValueError
+    else:
+        cfg["model"]=data.get("model","").strip()
+        if cfg["model"] not in ("","gpt-6-luna","gpt-6.2-sol","gpt-6.3-astra"):
+            raise ValueError
+    with tempfile.NamedTemporaryFile("w",dir=path.parent,encoding="utf8",delete=False) as f:
+        temp=Path(f.name)
+        try:
+            json.dump(cfg,f)
+            f.close()
+            os.replace(temp,path)
+        finally:
+            temp.unlink(missing_ok=True)
+    return public_config(cfg)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send_data(self, data, mime="application/json", status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.headers.get("Host") != f"{HOST}:{PORT}":
+            return self.send_error(403)
+        if self.path == "/profile":
+            return self.send_data(json.dumps(read_profile()).encode())
+        if self.path == "/storage":
+            cfg_path = DB.with_name("model.json")
+            return self.send_data(json.dumps({
+                "folder":str(DB.parent.resolve()), "records":str(DB.resolve()),
+                "config":str(cfg_path.resolve()), "saved":cfg_path.is_file()
+            }).encode())
+        if self.path == "/config":
+            try:
+                cfg=read_config()
+            except (OSError,ValueError):
+                return self.send_error(500)
+            return self.send_data(json.dumps(public_config(cfg)).encode())
+        if self.path == "/records":
+            with closing(sqlite3.connect(DB)) as db:
+                rows = db.execute("SELECT id, payload FROM records ORDER BY id DESC")
+                return self.send_data(json.dumps([dict(json.loads(p), id=i) for i,p in rows]).encode())
+        name = self.path.split("?")[0].lstrip("/") or "index.html"
+        path = (DIST / name).resolve()
+        mime = {".js":"application/javascript",".css":"text/css",".html":"text/html; charset=utf-8",".svg":"image/svg+xml"}
+        if not path.is_relative_to(DIST) or not path.is_file() or path.suffix not in mime:
+            return self.send_error(404)
+        self.send_data(path.read_bytes(), mime[path.suffix])
+
+    def do_POST(self):
+        if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
+                or self.path not in ("/records","/ai","/config","/profile") or self.headers.get("Content-Type") != "application/json"):
+            return self.send_error(403)
+        try:
+            length = int(self.headers.get("Content-Length","0"))
+            if not 0 < length < 500000:
+                raise ValueError
+            data = json.loads(self.rfile.read(length))
+            if self.path == "/profile":
+                try:
+                    return self.send_data(json.dumps(save_profile(data)).encode())
+                except sqlite3.Error:
+                    return self.send_error(500)
+            if self.path == "/config":
+                try:
+                    return self.send_data(json.dumps(save_config(data)).encode())
+                except OSError:
+                    return self.send_error(500)
+            if self.path == "/ai":
+                streaming = False
+                try:
+                    share = data.pop("shareProfile",False)
+                    data.pop("profile",None)
+                    if data.get("revision"):
+                        cfg=read_config()
+                        if cfg.get("revision") != data["revision"]:
+                            return self.send_data(json.dumps({"error":"配置已变更，请刷新页面。"}).encode())
+                        data={**{k:data[k] for k in ("kind","turns","finish","facts","previous") if k in data},**cfg}
+                    elif data.get("provider")=="codex":
+                        return self.send_error(403)
+                    if share is True:
+                        profile = read_profile() or {}
+                        if profile.pop("share",False):
+                            data["profile"]=profile
+                    self.send_response(200)
+                    self.send_header("Content-Type","application/x-ndjson")
+                    self.send_header("Cache-Control","no-store")
+                    self.end_headers()
+                    streaming = True
+                    def event(obj):
+                        self.wfile.write((json.dumps(obj)+"\n").encode())
+                        self.wfile.flush()
+                    result = generate(data,lambda stage:event({"stage":stage}))
+                except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError):
+                    result = {"error":"请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。"}
+                except (OSError,http.client.HTTPException):
+                    result = {"error":"连接失败或超时，请检查模型服务。"}
+                if not streaming:
+                    return self.send_data(json.dumps(result).encode())
+                try:
+                    return event({"result":result})
+                except ConnectionError:
+                    return
+            rid = data.get("id")
+            if rid is not None and type(rid) is not int:
+                raise ValueError
+            with closing(sqlite3.connect(DB)) as db, db:
+                if data.get("delete") is True:
+                    result = db.execute("DELETE FROM records WHERE id=?", (rid,))
+                else:
+                    fields = {k:data[k].strip() for k in ("title","body","kind","date","mine","team")}
+                    fields["polished"] = data.get("polished","").strip()
+                    fields["skills"] = data.get("skills","").strip()
+                    if not all(fields[k] for k in ("title","body","kind","date")):
+                        raise ValueError
+                    payload = json.dumps(fields, ensure_ascii=False)
+                    if rid is None:
+                        result = db.execute("INSERT INTO records(payload) VALUES (?)", (payload,))
+                    else:
+                        result = db.execute("UPDATE records SET payload=? WHERE id=?", (payload,rid))
+                if result.rowcount != 1:
+                    return self.send_error(404)
+        except (ValueError, AttributeError, KeyError, TypeError):
+            return self.send_error(400)
+        self.send_data(b'{}')
+
+
+if __name__ == "__main__":
+    if not (DIST / "index.html").exists():
+        raise SystemExit("请先运行 npx vite build")
+    init_db()
+    server = ThreadingHTTPServer((HOST,PORT), Handler)
+    print(ORIGIN, flush=True)
+    if not os.getenv("A_NO_OPEN"):
+        webbrowser.open(ORIGIN)
+    server.serve_forever()
