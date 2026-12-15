@@ -1,4 +1,4 @@
-import sys, threading, sqlite3
+import sys, threading, sqlite3, socket, ssl
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -36,13 +36,45 @@ with patch.object(adapter.http.client,"HTTPSConnection") as transport, patch.obj
     assert conn.request.call_count==2
     assert "reasoning_effort" not in json.loads(conn.request.call_args.args[2])
 
+with patch.object(adapter.http.client,"HTTPSConnection") as transport:
+    conn=transport.return_value
+    network=dict(mode="network",base=conf["base"])
+    trial=dict(mode="trial",base=conf["base"],model="fixture",confirmed=True,revision="v1")
+    def saved():
+        return dict(conf,provider="api",revision="v1")
+    for exc,code in [(socket.gaierror(),"dns"),(ssl.SSLCertVerificationError(),"certificate"),
+                     (ssl.SSLError(),"tls"),(ConnectionRefusedError(),"refused"),(TimeoutError(),"connect_timeout")]:
+        conn.connect.side_effect=exc
+        assert adapter.check_model(network,None)["code"]==code
+    conn.connect.side_effect=None
+    assert adapter.check_model(network,None)["ok"]
+    for change in [dict(confirmed=False),dict(revision="old"),dict(base="https://other.invalid"),dict(profile={})]:
+        assert not adapter.check_model({**trial,**change},saved)["ok"]
+    conn.request.assert_not_called()
+    conn.getresponse.side_effect=TimeoutError("test-only")
+    result=adapter.check_model(trial,saved)
+    assert result["code"]=="response_timeout" and "test-only" not in str(result)
+    conn.request.assert_called_once()
+    conn.getresponse.side_effect=None
+    conn.getresponse.return_value.status=200
+    conn.getresponse.return_value.read.return_value=b"invalid"
+    assert adapter.check_model(trial,saved)["code"]=="format"
+
 class Fixture(BaseHTTPRequestHandler):
+    trials = 0
     def do_POST(self):
         assert self.path=="/v1/chat/completions"
         payload=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert payload["model"]=="fixture"
         if self.headers.get("Authorization")!="Bearer test-only":
             return self.send_error(401)
+        if len(payload["messages"])==1:
+            assert payload["messages"]==[{"role":"user","content":"请只回复 OK"}]
+            Fixture.trials+=1
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"choices":[{"message":{"content":"OK"}}]}')
+            return
         ctx=json.loads(payload["messages"][1]["content"])
         assert "key" not in ctx and "profile" not in ctx
         q = "你在公众号负责什么？" if not ctx["finish"] and len(ctx["turns"])==1 else ""
@@ -218,6 +250,18 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     vendor.select_option("")
     page.get_by_label("服务地址").fill(f"http://127.0.0.1:{model.server_port}/v1")
     page.get_by_label("模型名称").fill("fixture")
+    click("检查网络")
+    page.get_by_text("本机 TCP 连接成功",exact=False).wait_for()
+    click("测试模型连接")
+    click("取消测试")
+    assert Fixture.trials==0
+    page.get_by_label("API Key").fill("test-only")
+    click("测试模型连接")
+    click("确认发送一次")
+    page.get_by_text("模型已回复",exact=False).wait_for()
+    assert Fixture.trials==1 and not start.read_config()
+    page.get_by_label("API Key").fill("")
+    assert page.get_by_text("模型已回复",exact=False).count()==0
     click("启用 AI")
     box.fill("帮社团做了公众号")
     send.click()

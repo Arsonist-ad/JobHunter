@@ -98,6 +98,47 @@ function Storage({config,count,exportRows}){
    </div>
  </details>
 }
+function ConnectionCheck({form,revision}){
+ const request=useRef(null)
+ const [mode,running]=useState(''),[confirm,preview]=useState(false),[message,report]=useState('')
+ React.useLayoutEffect(()=>{
+   report('');preview(false);running('')
+   return ()=>{request.current?.abort();request.current=null}
+ },[form,revision])
+ function stop(){
+   request.current?.abort();request.current=null;running('')
+   report(mode==='trial'?'已停止等待，已发送的请求仍可能计费。':'已停止检查。')
+ }
+ async function check(mode){
+   if(request.current)return
+   const ctrl=new AbortController()
+   request.current=ctrl;running(mode);preview(false);report('')
+   const data={mode,base:form.base.trim()}
+   if(mode==='trial')Object.assign(data,{confirmed:true,model:form.model.trim()},
+     revision&&!form.key.trim()?{revision}:{key:form.key.trim()})
+   try{
+     const r=await fetch('/model/check',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,body:JSON.stringify(data)})
+     const value=await r.json()
+     if(!r.ok||typeof value.message!=='string')throw Error()
+     if(request.current===ctrl)report((value.ok?'通过':'未通过')+' · '+value.elapsedMs+' ms · '+value.message+
+       (value.sent&&!value.ok?' 请求可能已计费，未自动重发。':''))
+   }catch{
+     if(request.current===ctrl)report('本地服务未返回结果。'+(mode==='trial'?'请求可能已计费。':''))
+   }finally{if(request.current===ctrl){request.current=null;running('')}}
+ }
+ return <div className="diagnostics">
+   {mode?<Progress stage={mode==='trial'?'可能产生费用，停止等待无法撤回请求':'仅检查网络，不发送密钥'} task={mode==='trial'?'正在测试模型':'正在检查连接'} cancel={stop} config={{...form,model:mode==='network'?'网络检查':form.model}}/>:
+    confirm?<><b>确认向以下服务发送一次测试？</b>
+      <code>{form.base.trim()} · {form.model.trim()}</code>
+      <small>仅发送「请只回复 OK」，可能计费。不会发送个人资料或经历，也不会保存设置。</small>
+      <div className="line actions"><button onClick={()=>preview(false)}>取消测试</button><button className="primary" onClick={()=>check('trial')}>确认发送一次</button></div></>:
+    <><div className="line actions"><button disabled={!form.base.trim()} onClick={()=>check('network')}>检查网络</button>
+      <button disabled={!form.base.trim()||!form.model.trim()} onClick={()=>{report('');preview(true)}}>测试模型连接</button></div>
+      <small>检查网络无需密钥。测试模型会在确认后调用一次接口。</small></>}
+   {message&&<small className="check-result" aria-live="polite">{message}</small>}
+ </div>
+}
+
 function Config({config,apply,count,exportRows,turnCount,share}){
  const [form,change]=useState(()=>config.provider==='codex'?{...defaults,provider:'codex'}:config)
  const [service,choose]=useState(()=>services.find(s=>s.base===form.base))
@@ -162,6 +203,7 @@ function Config({config,apply,count,exportRows,turnCount,share}){
  {(!service||manual)&&option('model',service?'自定义模型 ID':'模型名称','填写服务商提供的模型 ID')}
  {service&&<small>可用模型以账号权限为准。使用其他区域或工作空间地址时，请选自定义服务商。</small>}
  {option('key','API Key',reuse?'已保存，留空沿用原密钥':'仅本机模型可留空')}
+ <ConnectionCheck form={form} revision={reuse?config.revision:null}/>
  <label className="remember"><input type="checkbox" checked={remember} onChange={e=>keep(e.target.checked)}/>在这台电脑上记住配置</label>
  <small>{remember?'密钥将以明文保存在本机数据文件夹的 model.json 中，不随档案导出。仅建议在私人电脑上使用。':config.revision?'启用后会清除已保存配置，改为仅本页使用。':'仅当前页面使用，刷新后清除。'}</small></>}
  {error&&<small role="alert">{error}</small>}

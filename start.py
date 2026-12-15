@@ -1,7 +1,7 @@
 """Serve the built UI and a local, single-user experience library."""
 import json
 import http.client
-from model import generate, validate, EFFORTS
+from model import check_model, diagnosis, generate, validate, EFFORTS
 import shutil
 import tempfile
 import secrets
@@ -148,6 +148,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_data(path.read_bytes(), mime[path.suffix])
 
     def do_POST(self):
+        if self.path == "/model/check":
+            if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
+                    or self.headers.get("Content-Type") != "application/json"):
+                return self.send_error(403)
+            try:
+                length = int(self.headers.get("Content-Length","0"))
+                if not 0 < length < 500000:
+                    raise ValueError
+                form = json.loads(self.rfile.read(length))
+                if not isinstance(form,dict):
+                    raise ValueError
+            except ValueError:
+                return self.send_error(400)
+            return self.send_data(json.dumps(check_model(form,read_config)).encode())
         if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
                 or self.path not in ("/records","/ai","/config","/profile") or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
@@ -193,8 +207,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = generate(data,lambda stage:event({"stage":stage}))
                 except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError):
                     result = {"error":"请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。"}
-                except (OSError,http.client.HTTPException):
-                    result = {"error":"连接失败或超时，请检查模型服务。"}
+                except (OSError,http.client.HTTPException) as exc:
+                    result = {"error":diagnosis(exc,"response")[1]+" 请求可能已计费，未自动重发。"}
                 if not streaming:
                     return self.send_data(json.dumps(result).encode())
                 try:
