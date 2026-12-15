@@ -5,6 +5,7 @@ from model import check_model, diagnosis, generate, validate, EFFORTS
 import shutil
 import tempfile
 import secrets
+import socket
 import os
 import sqlite3
 from datetime import datetime
@@ -13,19 +14,27 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from contextlib import closing
+from storage import Locations, StorageError, storage_message, open_db
 
 DIST = Path(__file__).resolve().parent / "dist"
 DATA = Path(os.getenv("A_DATA_DIR") or Path.home() / ".a-career")
 DB = DATA / "records.db"
+locations = None
 HOST = "127.0.0.1"
 PORT = int(os.getenv("A_PORT", "8767"))
 ORIGIN = f"http://{HOST}:{PORT}"
 
 
 def init_db():
+    global locations, DB
+    if locations is None or locations.db != DB.absolute():
+        locations = Locations(DB)
+    DB = locations.db
+    if locations.broken or (locations.file.exists() and not locations.available()):
+        return
     existing = DB.exists()
     DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with closing(sqlite3.connect(DB)) as db, db:
+    with closing(open_db(DB) if existing else sqlite3.connect(DB)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS record_history(
             record_id INTEGER NOT NULL, version INTEGER NOT NULL, replaced_at TEXT NOT NULL,
@@ -37,7 +46,7 @@ def init_db():
 
 
 def read_profile():
-    with closing(sqlite3.connect(DB)) as db:
+    with closing(open_db(DB)) as db:
         row = db.execute("SELECT payload FROM profile WHERE id=1").fetchone()
         return json.loads(row[0]) if row else None
 
@@ -54,13 +63,13 @@ def save_profile(data):
         raise ValueError
     if fields and data.get("share") is True:
         fields["share"]=True
-    with closing(sqlite3.connect(DB)) as db, db:
+    with closing(open_db(DB)) as db, db:
         db.execute("INSERT OR REPLACE INTO profile VALUES(1,?)",(json.dumps(fields),))
     return fields
 
 
 def read_config():
-    path = DB.with_name("model.json")
+    path = locations.config
     if not path.exists():
         return {}
     return json.loads(path.read_text(encoding="utf8"))
@@ -72,7 +81,7 @@ def public_config(cfg):
 
 
 def save_config(data):
-    path = DB.with_name("model.json")
+    path = locations.config
     if not data.get("enabled"):
         path.unlink(missing_ok=True)
         return public_config({})
@@ -115,16 +124,21 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        try:
+            with locations.lock:
+                return self.get_resource()
+        except (sqlite3.Error,OSError):
+            return self.send_error(503)
+
+    def get_resource(self):
         if self.headers.get("Host") != f"{HOST}:{PORT}":
             return self.send_error(403)
+        if (self.path.startswith("/records") or self.path=="/profile") and not locations.available():
+            return self.send_error(503)
         if self.path == "/profile":
             return self.send_data(json.dumps(read_profile()).encode())
         if self.path == "/storage":
-            cfg_path = DB.with_name("model.json")
-            return self.send_data(json.dumps({
-                "folder":str(DB.parent.resolve()), "records":str(DB.resolve()),
-                "config":str(cfg_path.resolve()), "saved":cfg_path.is_file()
-            }).encode())
+            return self.send_data(json.dumps(locations.describe()).encode())
         if self.path == "/config":
             try:
                 cfg=read_config()
@@ -132,12 +146,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(500)
             return self.send_data(json.dumps(public_config(cfg)).encode())
         if re.fullmatch(r"/records/[0-9]{1,18}/history", self.path):
-            with closing(sqlite3.connect(DB)) as db:
+            with closing(open_db(DB)) as db:
                 rows=db.execute("SELECT version,replaced_at,payload FROM record_history WHERE record_id=? ORDER BY version DESC",
                                 (int(self.path.split('/')[2]),))
                 return self.send_data(json.dumps([dict(json.loads(p),version=v,replacedAt=t) for v,t,p in rows]).encode())
         if self.path == "/records":
-            with closing(sqlite3.connect(DB)) as db:
+            with closing(open_db(DB)) as db:
                 rows = db.execute("SELECT id, payload FROM records ORDER BY id DESC")
                 return self.send_data(json.dumps([dict(json.loads(p), id=i) for i,p in rows]).encode())
         name = self.path.split("?")[0].lstrip("/") or "index.html"
@@ -163,24 +177,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             return self.send_data(json.dumps(check_model(form,read_config)).encode())
         if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
-                or self.path not in ("/records","/ai","/config","/profile") or self.headers.get("Content-Type") != "application/json"):
+                or self.path not in ("/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
         try:
             length = int(self.headers.get("Content-Length","0"))
             if not 0 < length < 500000:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
-            if self.path == "/profile":
-                try:
-                    return self.send_data(json.dumps(save_profile(data)).encode())
-                except sqlite3.Error:
-                    return self.send_error(500)
-            if self.path == "/config":
-                try:
-                    return self.send_data(json.dumps(save_config(data)).encode())
-                except OSError:
-                    return self.send_error(500)
+            if not isinstance(data,dict):
+                raise ValueError
             if self.path == "/ai":
+                if self.headers.get("X-Library") != locations.version:
+                    return self.send_data(json.dumps({"error":"资料库已切换，请刷新。"}).encode())
                 streaming = False
                 try:
                     share = data.pop("shareProfile",False)
@@ -215,51 +223,94 @@ class Handler(BaseHTTPRequestHandler):
                     return event({"result":result})
                 except ConnectionError:
                     return
-            rid = data.get("id")
-            if rid is not None and type(rid) is not int:
-                raise ValueError
-            with closing(sqlite3.connect(DB)) as db, db:
-                db.execute("BEGIN IMMEDIATE")
-                if rid is not None:
-                    row=db.execute("SELECT payload FROM records WHERE id=?", (rid,)).fetchone()
-                    if not row:
-                        return self.send_error(404)
-                    previous=json.loads(row[0])
-                    version=previous.get("version",1)
-                    if data.get("version",1)!=version:
-                        return self.send_error(409)
-                if data.get("delete") is True:
-                    db.execute("DELETE FROM record_history WHERE record_id=?", (rid,))
-                    result = db.execute("DELETE FROM records WHERE id=?", (rid,))
-                else:
-                    fields = {k:data[k].strip() for k in ("title","body","kind","date","mine","team")}
-                    fields["polished"] = data.get("polished","").strip()
-                    fields["skills"] = data.get("skills","").strip()
-                    if not all(fields[k] for k in ("title","body","kind","date")):
-                        raise ValueError
-                    now=datetime.now().astimezone().isoformat(timespec="seconds")
-                    if rid is not None:
-                        if all(previous.get(k,"")==v for k,v in fields.items()):
-                            return self.send_data(b'{}')
-                        db.execute("INSERT INTO record_history VALUES(?,?,?,?)",(rid,version,now,row[0]))
-                    fields.update(version=1 if rid is None else version+1,updatedAt=now)
-                    payload = json.dumps(fields, ensure_ascii=False)
-                    if rid is None:
-                        result = db.execute("INSERT INTO records(payload) VALUES (?)", (payload,))
-                    else:
-                        result = db.execute("UPDATE records SET payload=? WHERE id=?", (payload,rid))
-                if result.rowcount != 1:
-                    return self.send_error(404)
+            if self.path == "/storage/select":
+                if self.headers.get("X-Library") != locations.version:
+                    return self.send_error(409)
+                result=locations.preview(data["kind"],data.get("reset") is True)
+                return self.send_data(json.dumps(result).encode())
+            with locations.lock:
+                if self.headers.get("X-Library") != locations.version:
+                    return self.send_data(json.dumps({"error":"资料库已切换，请刷新页面。"}).encode(),status=409)
+                if self.path == "/storage/apply" and data.get("confirmed") is True:
+                    global DB
+                    result=locations.apply(data["token"])
+                    DB=locations.db
+                    return self.send_data(json.dumps(result).encode())
+                if not locations.available():
+                    raise StorageError("资料库不可用，请重新连接磁盘并刷新页面。")
+                if self.path == "/storage/export":
+                    return self.send_data(json.dumps(locations.export_records()).encode())
+                if self.path not in ("/records","/profile","/config"):
+                    raise ValueError
+                return self.write_local(data)
+        except (StorageError,OSError,sqlite3.Error) as exc:
+            return self.send_data(json.dumps({"error":storage_message(exc)}).encode(),status=503)
         except (ValueError, AttributeError, KeyError, TypeError):
             return self.send_error(400)
+
+    def write_local(self,data):
+        if self.path == "/profile":
+            try:
+                return self.send_data(json.dumps(save_profile(data)).encode())
+            except sqlite3.Error:
+                return self.send_error(500)
+        if self.path == "/config":
+            try:
+                return self.send_data(json.dumps(save_config(data)).encode())
+            except OSError:
+                return self.send_error(500)
+        rid = data.get("id")
+        if rid is not None and type(rid) is not int:
+            raise ValueError
+        with closing(open_db(DB)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if rid is not None:
+                row=db.execute("SELECT payload FROM records WHERE id=?", (rid,)).fetchone()
+                if not row:
+                    return self.send_error(404)
+                previous=json.loads(row[0])
+                version=previous.get("version",1)
+                if data.get("version",1)!=version:
+                    return self.send_error(409)
+            if data.get("delete") is True:
+                db.execute("DELETE FROM record_history WHERE record_id=?", (rid,))
+                result = db.execute("DELETE FROM records WHERE id=?", (rid,))
+            else:
+                fields = {k:data[k].strip() for k in ("title","body","kind","date","mine","team")}
+                fields["polished"] = data.get("polished","").strip()
+                fields["skills"] = data.get("skills","").strip()
+                if not all(fields[k] for k in ("title","body","kind","date")):
+                    raise ValueError
+                now=datetime.now().astimezone().isoformat(timespec="seconds")
+                if rid is not None:
+                    if all(previous.get(k,"")==v for k,v in fields.items()):
+                        return self.send_data(b'{}')
+                    db.execute("INSERT INTO record_history VALUES(?,?,?,?)",(rid,version,now,row[0]))
+                fields.update(version=1 if rid is None else version+1,updatedAt=now)
+                payload = json.dumps(fields, ensure_ascii=False)
+                if rid is None:
+                    result = db.execute("INSERT INTO records(payload) VALUES (?)", (payload,))
+                else:
+                    result = db.execute("UPDATE records SET payload=? WHERE id=?", (payload,rid))
+            if result.rowcount != 1:
+                return self.send_error(404)
         self.send_data(b'{}')
+
+
+class LocalServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # On Windows SO_REUSEADDR can silently route new UI requests to an old process.
+        if os.name == "nt":
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 if __name__ == "__main__":
     if not (DIST / "index.html").exists():
         raise SystemExit("请先运行 npx vite build")
     init_db()
-    server = ThreadingHTTPServer((HOST,PORT), Handler)
+    server = LocalServer((HOST,PORT), Handler)
     print(ORIGIN, flush=True)
     if not os.getenv("A_NO_OPEN"):
         webbrowser.open(ORIGIN)

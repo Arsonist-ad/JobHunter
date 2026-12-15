@@ -5,6 +5,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import start
+import storage
 import json
 from unittest.mock import patch
 import model as adapter
@@ -95,7 +96,14 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     start.init_db()
     start.init_db()
     assert start.read_profile() is None
-    server=start.ThreadingHTTPServer((start.HOST,0),start.Handler)
+    server=start.LocalServer((start.HOST,0),start.Handler)
+    try:
+        duplicate=start.LocalServer(server.server_address,start.Handler)
+    except OSError:
+        pass
+    else:
+        duplicate.server_close()
+        raise AssertionError("duplicate server bound the same port")
     start.PORT=server.server_port
     start.ORIGIN=f"http://127.0.0.1:{start.PORT}"
     threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -203,7 +211,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert updated["id"]==original["id"] and updated["version"]==2
     assert updated["body"].startswith(original["body"]+"\n") and updated["skills"]=="Godot、Python"
     assert "Python" in updated["mine"] and "Godot" in updated["mine"]
-    stale=page.request.post(start.ORIGIN+"/records",headers={"Origin":start.ORIGIN},data=original)
+    stale=page.request.post(start.ORIGIN+"/records",headers={"Origin":start.ORIGIN,"X-Library":start.locations.version},data=original)
     assert stale.status==409 and records()==[updated]
     box.fill("上次做的游戏发布了，我负责更新教程")
     send.click()
@@ -391,6 +399,87 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.get_by_role("button",name="API Key",exact=True).click()
         assert names.input_value()==""
         assert vendor.input_value()=="https://api.openai.com/v1"
+    # Exercise real HTTP, SQLite and filesystem I/O with a simulated native picker.
+    page.locator(".storage summary").click()
+    old=start.DB
+    before=start.read_profile()
+    snapshot=records()
+    assert snapshot and before
+    with storage.closing(storage.open_db(old)) as db, db:
+        db.execute("INSERT OR IGNORE INTO record_history VALUES(?,?,?,?)",
+                   (snapshot[0]["id"],123,"fixture",json.dumps(snapshot[0])))
+    saved_version=start.locations.version
+    # The native picker resolves Windows short names before returning the target.
+    destination=Path(tmp).resolve()/"中文 资料"
+    destination.mkdir()
+    exports=Path(tmp).resolve()/"导出 空格"
+    exports.mkdir()
+    with patch.object(storage,"choose_folder",return_value=str(destination)):
+        click("更改资料位置")
+        click("取消更改")
+        assert not (destination/"records.db").exists()
+        click("更改资料位置")
+        click("确认迁移")
+        page.get_by_text("已切换资料库",exact=False).wait_for()
+    assert start.DB==destination/"records.db" and old.exists() and start.read_profile()==before
+    assert records()==snapshot and not (destination/"model.json").exists()
+    assert cfg.is_file() and start.locations.config==cfg
+    assert storage.Locations(old).db==start.DB
+    start.DB=old
+    start.locations=None
+    start.init_db()
+    assert start.DB==destination/"records.db" and records()==snapshot and start.read_profile()==before
+    page.reload()
+    page.get_by_role("button",name="本地存储",exact=True).click()
+    page.locator(".storage summary").click()
+    with storage.closing(storage.open_db(start.DB)) as db:
+        assert db.execute("SELECT count(*) FROM record_history WHERE version=123").fetchone()==(1,)
+    stale=page.request.post(start.ORIGIN+"/profile",headers={"Origin":start.ORIGIN,"X-Library":saved_version},data={})
+    assert stale.status==409 and start.read_profile()==before
+    with patch.object(storage,"choose_folder",return_value=str(old.parent)):
+        click("更改资料位置")
+        click("确认迁移")
+        page.get_by_text("已有数据库",exact=False).wait_for()
+    assert start.DB.parent==destination
+    with patch.object(storage,"choose_folder",return_value=str(exports)):
+        click("选择导出文件夹")
+        click("确认更改")
+        page.get_by_text("已更新导出位置",exact=False).wait_for()
+    for width in (360,1280):
+        page.set_viewport_size({"width":width,"height":800})
+        assert page.locator("dialog").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        click("导出经历 JSON")
+        page.get_by_text("已导出 A-经历-",exact=False).wait_for()
+    files=list(exports.glob("*.json"))
+    assert len(files)==2 and all(json.loads(f.read_text(encoding="utf8"))==snapshot for f in files)
+    assert storage.Locations(old).export==exports
+    click("恢复浏览器下载")
+    click("确认更改")
+    page.get_by_text("已更新导出位置",exact=False).wait_for()
+    assert storage.Locations(old).export is None
+    # Simulate lost media and recover the verified database without creating a blank one.
+    offline=Path(tmp).resolve()/"offline"
+    destination.rename(offline)
+    page.reload()
+    page.get_by_text("资料库暂时不可用").wait_for()
+    assert not destination.exists()
+    with patch.object(storage,"choose_folder",return_value=str(offline)):
+        click("选择已有资料库")
+        click("确认更改")
+        page.get_by_text("成长首页",exact=True).first.wait_for(state="attached")
+    assert start.DB.parent==offline and records()==snapshot
+    for failure in (PermissionError(),OSError(storage.errno.ENOSPC,"fixture")):
+        with patch.object(storage,"choose_folder",return_value=str(destination.parent)):
+            token=start.locations.preview("database",False)["token"]
+        with patch.object(storage.os,"replace",side_effect=failure):
+            try:
+                start.locations.apply(token)
+            except OSError as error:
+                assert "权限" in storage.storage_message(error) or "空间" in storage.storage_message(error)
+            else:
+                raise AssertionError("missing write failure")
+        assert not (Path(tmp)/"records.db").exists()
+        assert storage.Locations(old).db==start.DB and records()==snapshot
     model.shutdown()
     with patch.object(adapter.subprocess,"run",return_value=adapter.subprocess.CompletedProcess([],0,b"",b"Logged in using an API key")) as mock:
         with patch.object(adapter.shutil,"which",return_value="/mock/codex"):

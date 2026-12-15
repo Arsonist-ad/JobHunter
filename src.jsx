@@ -70,6 +70,68 @@ async function receive(r,stage){
    }
  }
 }
+let libraryVersion=''
+const localHeaders=()=>({'Content-Type':'application/json','X-Library':libraryVersion})
+
+function Locations({paths,update,exportRows}){
+ const [choice,preview]=useState(null),[pending,busy]=useState(''),[message,notice]=useState('')
+ async function action(route,body){
+   if(pending)return
+   busy(route);notice('')
+   try{
+     const response=await fetch('/storage/'+route,{method:'POST',headers:localHeaders(),body:JSON.stringify(body)})
+     const value=await response.json()
+     if(!response.ok){notice(value.error||'操作失败，请检查本地服务。');return}
+     if(route==='select'){
+       if(!value.cancelled)preview(value)
+     }else if(route==='apply'){
+       libraryVersion=value.version
+       update(value)
+       notice(choice.kind==='export'?'已更新导出位置。':'已切换资料库，原文件保留。其他窗口需刷新。')
+     }else notice('已导出 '+value.name)
+   }catch{notice('未收到本机服务的确认，请先检查文件和当前位置。')}
+   finally{busy('');if(route==='apply')preview(null)}
+ }
+ const select=(kind,reset=false)=>action('select',{kind,reset})
+ return <div className="locations">
+   {pending?<small aria-live="polite">{pending==='select'?'请在本机选择文件夹…':'正在处理，请勿关闭窗口…'}</small>:
+    choice?<div className="storage-choice">
+     <b>{choice.kind==='export'?'新的默认导出位置':choice.kind==='recover'?'重新连接资料库':'将资料库复制到'}</b>
+     <code>{choice.folder}</code>
+     <small>{choice.kind==='database'?'复制基本资料、经历和历史，校验后切换。保留原库，不复制密钥，不覆盖已有数据库。':
+       choice.kind==='recover'?'仅选择自己信任的 records.db 所在目录。旧快照可能缺少后续修改，不会自动合并。':'仅影响今后的 JSON 导出，已有文件不会移动。'}</small>
+     <div className="line actions"><button onClick={()=>preview(null)}>取消更改</button>
+     <button onClick={()=>action('apply',{token:choice.token,confirmed:true})}>{choice.kind==='database'?'确认迁移':'确认更改'}</button></div>
+    </div>:!paths.available?<div className="line actions">
+      <button onClick={()=>location.reload()}>重新检查</button>
+      <button onClick={()=>select('recover')}>选择已有资料库</button></div>:<>
+     <small>{paths.environment?'启动目录由 A_DATA_DIR 指定，位置偏好仅对该启动目录有效。':'更改资料位置不会移动 AI 配置。'}</small>
+     <div className="line actions"><button onClick={()=>select('database')}>更改资料位置</button>
+       {paths.custom&&<button onClick={()=>select('database',true)}>迁回默认目录</button>}</div>
+     <b>默认导出位置</b><code>{paths.export||'浏览器下载'}</code>
+     <div className="line actions"><button onClick={()=>select('export')}>选择导出文件夹</button>
+       {paths.export&&<button onClick={()=>select('export',true)}>恢复浏览器下载</button>}</div>
+     <small>JSON 包含全部已保存经历，不含 AI 配置。请妥善保管。</small>
+     <div className="line actions"><button onClick={()=>paths.export?action('export',{}):exportRows()}><Download size={18}/>导出经历 JSON</button>
+       {paths.export&&<button onClick={exportRows}>使用浏览器下载</button>}</div>
+    </>}
+    <small aria-live="polite">{message}</small>
+ </div>
+}
+
+function Library(){
+ const [paths,update]=useState(null)
+ useEffect(()=>{
+   fetch('/storage').then(r=>r.json()).then(value=>{libraryVersion=value.version;update(value)}).catch(()=>update(false))
+ },[])
+ if(paths===null)return <p>正在打开资料库…</p>
+ if(paths?.available)return <App/>
+ return <section className="recovery"><h2>资料库暂时不可用</h2>
+ <p>请重新连接磁盘，或选择已有资料库。为避免数据分散，未自动新建空库。</p>
+ {paths?<><code>{paths.records}</code><Locations paths={paths} update={update}/></>:<button onClick={()=>location.reload()}>重试连接本机服务</button>}
+ </section>
+}
+
 function Storage({config,count,exportRows}){
  const [paths,setPaths]=useState(null),[feedback,notice]=useState('')
  useEffect(()=>{
@@ -93,8 +155,7 @@ function Storage({config,count,exportRows}){
      <small>{!paths.saved?'当前没有本地配置文件。':config.provider==='codex'?'仅保存 Codex 选项和模型版本。登录凭据由 Codex 管理。':config.hasKey?'文件内含明文密钥，请勿分享或上传。':'文件保存服务地址和模型名称。'} 清除 AI 配置不会删除经历。</small>
     </>}
     <small aria-live="polite">{feedback}</small>
-    <small>JSON 包含全部已保存经历，不含 AI 配置。下载位置由浏览器决定，可在下载记录中查看。</small>
-    <button onClick={exportRows}><Download size={18}/>导出经历 JSON</button>
+    {paths&&<Locations paths={paths} update={setPaths} exportRows={exportRows}/>}
    </div>
  </details>
 }
@@ -161,7 +222,7 @@ function Config({config,apply,count,exportRows,turnCount,share}){
      const value={provider:'api',base:form.base.trim(),model:form.model.trim(),key:form.key.trim(),enabled:true,effort:config.provider==='api'&&form.base===config.base&&form.model===config.model?config.effort:''}
      if(persist||config.revision||!enabled){
        const data=!persist?{enabled:false}:codex?{provider:'codex',model:version,enabled:true,effort:config.provider==='codex'&&version===config.model?config.effort:''}:{...value,revision:reuse?config.revision:undefined}
-       const r=await fetch('/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+       const r=await fetch('/config',{method:'POST',headers:localHeaders(),body:JSON.stringify(data)})
        if(!r.ok)throw Error()
        const saved=await r.json()
        if(persist||!enabled)return apply({...defaults,...saved})
@@ -205,7 +266,7 @@ function Config({config,apply,count,exportRows,turnCount,share}){
  {option('key','API Key',reuse?'已保存，留空沿用原密钥':'仅本机模型可留空')}
  <ConnectionCheck form={form} revision={reuse?config.revision:null}/>
  <label className="remember"><input type="checkbox" checked={remember} onChange={e=>keep(e.target.checked)}/>在这台电脑上记住配置</label>
- <small>{remember?'密钥将以明文保存在本机数据文件夹的 model.json 中，不随档案导出。仅建议在私人电脑上使用。':config.revision?'启用后会清除已保存配置，改为仅本页使用。':'仅当前页面使用，刷新后清除。'}</small></>}
+ <small>{remember?'密钥将以明文保存在原配置目录的 model.json 中，不随档案导出。仅建议在私人电脑上使用。':config.revision?'启用后会清除已保存配置，改为仅本页使用。':'仅当前页面使用，刷新后清除。'}</small></>}
  {error&&<small role="alert">{error}</small>}
  <div className="line"><button disabled={pending} onClick={()=>submit(false)}>清除 AI 配置</button>
  <button className="primary" disabled={pending||(codex?!config.codexAvailable:!form.model.trim()||!form.base.trim()||(!reuse&&!form.key.trim()&&!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(form.base)))} onClick={()=>submit(true)}>启用 AI</button></div></div>
@@ -258,7 +319,7 @@ function Profile({initial,done}){
    if(saving)return
    setSaving(true)
    try{
-     const r=await fetch('/profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})
+     const r=await fetch('/profile',{method:'POST',headers:localHeaders(),body:JSON.stringify(value)})
      if(!r.ok)throw Error()
      done(await r.json())
    }catch{warn('基本资料保存失败，请检查毕业年月和本地服务后重试。');setSaving(false)}
@@ -349,7 +410,7 @@ function App(){
    if(!config.revision){configure(value);return}
    lock(true)
    try{
-     const r=await fetch('/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})
+     const r=await fetch('/config',{method:'POST',headers:localHeaders(),body:JSON.stringify(value)})
      if(!r.ok)throw Error()
      configure({...defaults,...await r.json()})
    }catch{tell('切换失败，已保留原设置')}
@@ -370,7 +431,7 @@ function App(){
    report('正在连接本地服务')
    track(u=>({...u,calls:u.calls+1}))
    try{
-     const r=await fetch('/ai',{method:'POST',headers:{'Content-Type':'application/json'},signal:request.signal,body:JSON.stringify({...config,...context,shareProfile:!!profile?.share})})
+     const r=await fetch('/ai',{method:'POST',headers:localHeaders(),signal:request.signal,body:JSON.stringify({...config,...context,shareProfile:!!profile?.share})})
      if(!r.ok)throw Error('本地服务不可用，请重启 A。')
      const result=await receive(r,value=>{if(controller.current===request)report(value)})
      if(result.error)throw Error(result.error)
@@ -427,7 +488,7 @@ function App(){
    if(del&&!confirm('确定删除这条经历及所有历史版本吗？'))return
    wait(true)
    try{
-    const r=await fetch('/records',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...draft,skills:tags(draft.skills).join('、'),delete:del})})
+    const r=await fetch('/records',{method:'POST',headers:localHeaders(),body:JSON.stringify({...draft,skills:tags(draft.skills).join('、'),delete:del})})
     if(r.status===409||r.status===404){
       await load()
       alert('这条经历已在其他页面修改或删除。请复制需要保留的内容，再关闭并重新核对。')
@@ -525,4 +586,4 @@ function App(){
  {settings&&<Modal close={()=>show(false)}><Config config={config} share={profile?.share} turnCount={turns.length} count={rows.length} exportRows={()=>download(rows)} apply={value=>{cancel();configure(value);show(false);tell(value.enabled?'AI 已启用，发送时连接':'已切换为本地模式')}}/></Modal>}
  {note&&<div role="status">{note}</div>}</>
 }
-createRoot(document.getElementById('root')).render(<App/>)
+createRoot(document.getElementById('root')).render(<Library/>)
