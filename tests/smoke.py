@@ -67,7 +67,10 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     start.PORT=server.server_port
     start.ORIGIN=f"http://127.0.0.1:{start.PORT}"
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    browser=pw.chromium.launch(args=["--disable-gpu","--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-dev-shm-usage","--no-zygote","--single-process"])
+    args=["--disable-background-timer-throttling","--disable-renderer-backgrounding"]
+    if sys.platform.startswith("linux"):
+        args.extend(["--disable-gpu","--disable-dev-shm-usage","--no-zygote","--single-process"])
+    browser=pw.chromium.launch(args=args)
     page=browser.new_page(viewport={"width":1340,"height":880})
     page.set_default_timeout(15000)
     page.on("pageerror",lambda e: print(e))
@@ -254,7 +257,10 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     click("成长首页")
     page.get_by_role("button",name="AI 已启用").wait_for()
     cfg=start.DB.with_name("model.json")
-    assert cfg.stat().st_mode & 0o077 == 0
+    assert cfg.is_file() and cfg.parent==start.DB.parent
+    assert json.loads(cfg.read_text(encoding="utf8"))["key"]=="test-only"
+    if sys.platform!="win32":
+        assert cfg.stat().st_mode & 0o077 == 0
     public=page.request.get(start.ORIGIN+"/config").json()
     assert public["hasKey"] and "test-only" not in str(public)
     page.reload()
