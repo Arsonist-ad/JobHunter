@@ -1,5 +1,7 @@
 """Single-turn, stateless Chat Completions adapter for experience interviews."""
 import http.client
+import socket
+import ssl
 import json
 import re
 import os
@@ -26,12 +28,21 @@ polished 为可直接写进简历的精炼中文，动词起句，突出方法�
 若提供已核对事实，优先依据其更正。previous 只是上一版表达，重新措辞时不能把它当作事实。"""
 
 
-def validate(data):
-    url = urlsplit(data["base"].strip())
+def endpoint(base):
+    base = base.strip()
+    if any(c.isspace() for c in base) or "\\" in base:
+        raise ValueError
+    url = urlsplit(base)
     local = url.hostname in ("localhost", "127.0.0.1", "::1")
-    if (not url.hostname or url.username is not None or url.query or url.fragment
+    if (url.port == 0 or not url.hostname or url.username is not None or url.query or url.fragment
             or not (url.scheme == "https" or (local and url.scheme == "http"))):
         raise ValueError
+    url.path.encode("ascii")
+    return url, local
+
+
+def validate(data):
+    url, local = endpoint(data["base"])
     key = data["key"].strip()
     model = data["model"].strip()
     if not model or (not local and not key) or any(ord(c)<33 or ord(c)>126 for c in key):
@@ -165,6 +176,114 @@ def codex_reply(context, model, effort, emit):
         return output.read_text(encoding="utf8"),usage
 
 
+def diagnosis(exc, stage):
+    if isinstance(exc, socket.gaierror):
+        return "dns", "域名解析失败，请核对域名和 DNS 设置。"
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return "certificate", "证书验证失败，请检查系统时间和服务证书。"
+    if isinstance(exc, ssl.SSLError):
+        return "tls", "TLS 通信失败，请检查 HTTPS 地址和网络环境。"
+    if isinstance(exc, ConnectionRefusedError):
+        return "refused", "连接被拒绝，请检查端口和服务是否已启动。"
+    if isinstance(exc, TimeoutError):
+        if stage == "connect":
+            return "connect_timeout", "连接超时，请检查服务地址、网络和代理设置。"
+        return "response_timeout", "发送或等待模型回复超时。"
+    if stage == "connect":
+        return "connect", "无法建立连接，请检查地址、网络和代理设置。"
+    return "interrupted", "发送或接收回复时连接中断。"
+
+
+def http_issue(status):
+    hint = {401:"身份验证失败，请检查 API Key。",403:"请检查账号和模型权限。",
+            404:"请核对接口路径和模型名称。",429:"请检查限流和剩余额度。"}
+    return f"HTTP {status} · " + hint.get(status, "服务端异常，请稍后再试。" if status >= 500 else "请核对服务地址和请求参数。")
+
+
+def check_model(data, read_config):
+    started = time.monotonic()
+    stage, sent = "config", False
+
+    def result(code, message, **extra):
+        return dict(ok=code=="ok", stage=stage, code=code, message=message, sent=sent,
+                    elapsedMs=round((time.monotonic()-started)*1000), **extra)
+
+    conn = None
+    try:
+        network = data["mode"] == "network"
+        allowed = {"mode","base"}
+        if not network:
+            if data["mode"] != "trial" or data.get("confirmed") is not True:
+                raise ValueError
+            allowed.update(("model","confirmed","key","revision"))
+        if data.keys() - allowed:
+            raise ValueError
+        if network:
+            url,_ = endpoint(data["base"])
+        else:
+            if "revision" in data:
+                cfg = read_config()
+                if ("key" in data or not data["revision"] or cfg.get("provider")!="api"
+                        or cfg.get("revision")!=data["revision"] or cfg.get("base")!=data["base"]):
+                    return result("changed","配置已改变，请重新核对服务地址和密钥。")
+                data = {**data,"key":cfg["key"]}
+            url,key,model = validate(data)
+        secure = url.scheme == "https"
+        transport = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+        conn = transport(url.hostname,url.port,timeout=8)
+        stage = "connect"
+        # The resolver can outlive socket timeouts. Only this handler may send a request.
+        done = queue.Queue()
+        def connect():
+            try:
+                conn.connect()
+                done.put(None)
+            except Exception as error:
+                done.put(error)
+            finally:
+                if abandoned.is_set():
+                    conn.close()
+        abandoned = threading.Event()
+        threading.Thread(target=connect,daemon=True).start()
+        try:
+            error = done.get(timeout=10)
+        except queue.Empty:
+            abandoned.set()
+            raise TimeoutError from None
+        if error:
+            raise error
+        if network:
+            return result("ok", ("网络可达，TLS 证书验证通过。" if secure else "本机 TCP 连接成功。")
+                          + "未验证接口路径、密钥、模型或额度。")
+        stage = "request"
+        headers = {"Content-Type":"application/json"}
+        if key:
+            headers["Authorization"] = "Bearer "+key
+        payload = {"model":model,"messages":[{"role":"user","content":"请只回复 OK"}]}
+        sent = True
+        conn.request("POST",url.path.rstrip("/")+"/chat/completions",json.dumps(payload).encode(),headers)
+        stage = "response"
+        response = conn.getresponse()
+        if response.status != 200:
+            return result("http",http_issue(response.status),httpStatus=response.status)
+        reply = json.loads(response.read(512000))
+        text = reply["choices"][0]["message"]["content"]
+        if not isinstance(text,str) or not text.strip():
+            raise ValueError
+        return result("ok","模型已回复。未保存设置，未验证经历草稿格式。")
+    except (OSError,http.client.HTTPException) as exc:
+        if stage == "config":
+            return result("config","无法读取模型配置，请重新填写。")
+        return result(*diagnosis(exc,stage))
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError):
+        if sent:
+            return result("format","回复格式异常，请检查聊天接口兼容性。")
+        return result("config","请核对地址、模型和密钥。远程地址须使用 HTTPS。")
+    finally:
+        if conn:
+            conn.close()
+
+
 def generate(data,emit=lambda stage: None):
     effort=data.get("effort","")
     if effort not in EFFORTS:
@@ -202,10 +321,10 @@ def generate(data,emit=lambda stage: None):
             try:
                 conn.connect()
                 break
-            except OSError:
+            except OSError as exc:
                 conn.close()
                 if attempt==2:
-                    return {"error":"无法连接模型服务，已重试 2 次。请检查网络和服务地址。"}
+                    return {"error":diagnosis(exc,"connect")[1]+" 已重试 2 次。"}
                 emit(f"连接失败，准备重连 {attempt+1}/2")
                 time.sleep(2**attempt)
                 emit(f"正在重连 {attempt+1}/2")
@@ -214,7 +333,7 @@ def generate(data,emit=lambda stage: None):
         emit("已发送，等待模型回复")
         response = conn.getresponse()
         if response.status != 200:
-            return {"error":f"模型服务返回 HTTP {response.status}，请检查地址、密钥、模型和额度。"}
+            return {"error":http_issue(response.status)}
         emit("正在接收模型回复")
         reply = json.loads(response.read(512000))
         emit("正在核对回复格式")

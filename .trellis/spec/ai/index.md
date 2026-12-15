@@ -20,3 +20,13 @@ Trellis 的 `.agents/skills` 服务于开发者。求职能力属于产品代码
 ## 新 Skill 的交付清单
 
 每份规则记录用途、适用与排除场景、输入来源、字段类型、处理顺序、失败回退、正反例和可执行测试。用虚构样例验证取消、模型切换、无效 JSON、空字段和来源归属。不得把工作流说明文档当作已上线的求职功能。
+
+## API 连接检查
+
+- 范围覆盖设置草稿和正常模型请求的错误分类。保留 Codex 路径。
+- 接口为 POST /model/check，沿用本机 Host、Origin、JSON 和请求大小校验。
+- 契约为 network 只传 mode 和 base。trial 增加 model、confirmed=true、key 或 revision。返回 ok、stage、code、message、elapsedMs、sent，HTTP 异常附 httpStatus。
+- 校验时拒绝额外字段。复用凭据须校验地址和版本。不转发原始异常或响应。
+- 网络可达时仍可能鉴权失败，HTTP 401 提示检查密钥。未确认不发出请求。
+- tests/smoke.py 断言网络检查不发 HTTP、试调用固定内容、不保存、异常脱敏。
+- 发送后断流时禁止自动重发，只报告可能计费，并由用户决定是否再试。

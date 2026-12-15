@@ -56,6 +56,10 @@ textarea{width:100%;display:block;resize:vertical;line-height:1.6}
 .profileActions{display:flex;align-items:center;gap:6px}
 @media(max-width:500px){.profileActions button{padding:6px;font-size:13px}.profileActions svg{display:none}}
 .endpoint{overflow-wrap:anywhere}
+.diagnostics{display:grid;gap:9px;min-width:0;overflow-wrap:anywhere;border-radius:16px;background:#efeafd;padding:12px}
+.diagnostics .actions{justify-content:flex-start;gap:6px}
+.diagnostics button:not(.primary){background:var(--bg);color:var(--p)}
+.diagnostics .check-result{font-weight:600;color:#463575}
 .config,fieldset,.rewrite{display:grid;gap:14px;min-width:0;border:none;padding:0;margin:0}
 .remember{display:flex;align-items:center;gap:6px}
 .remember input[type=checkbox]{margin:0}
