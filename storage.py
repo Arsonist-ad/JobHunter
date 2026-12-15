@@ -121,7 +121,8 @@ class Locations:
             return False
 
     def describe(self):
-        return dict(folder=str(self.db.parent),records=str(self.db),config=str(self.config),
+        # Windows may supply an 8.3 alias for TEMP. Display the canonical file names.
+        return dict(folder=str(self.db.parent.resolve()),records=str(self.db.resolve()),config=str(self.config.resolve()),
                     saved=self.config.is_file(),available=self.available(),version=self.version,
                     export=str(self.export or ""),environment=bool(os.getenv("A_DATA_DIR")),
                     custom=self.db!=self.default)

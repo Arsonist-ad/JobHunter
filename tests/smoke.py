@@ -365,9 +365,10 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         db.execute("INSERT OR IGNORE INTO record_history VALUES(?,?,?,?)",
                    (snapshot[0]["id"],123,"fixture",json.dumps(snapshot[0])))
     saved_version=start.locations.version
-    destination=Path(tmp)/"中文 资料"
+    # The native picker resolves Windows short names before returning the target.
+    destination=Path(tmp).resolve()/"中文 资料"
     destination.mkdir()
-    exports=Path(tmp)/"导出 空格"
+    exports=Path(tmp).resolve()/"导出 空格"
     exports.mkdir()
     with patch.object(storage,"choose_folder",return_value=str(destination)):
         click("更改资料位置")
@@ -413,7 +414,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.get_by_text("已更新导出位置",exact=False).wait_for()
     assert storage.Locations(old).export is None
     # Simulate lost media and recover the verified database without creating a blank one.
-    offline=Path(tmp)/"offline"
+    offline=Path(tmp).resolve()/"offline"
     destination.rename(offline)
     page.reload()
     page.get_by_text("资料库暂时不可用").wait_for()
