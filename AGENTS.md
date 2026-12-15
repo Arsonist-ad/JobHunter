@@ -22,7 +22,8 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 
 ## JobHunter 协作约定
 
-- **入口**：用户只需描述需求。首次接入、新会话首次开发或体验、换任务与切换设备时，先读 [开工助手](docs/start-here.md)。由 Agent 运行 `python -X utf8 scripts/preflight.py --sync`（Ubuntu 用 python3），核对结果和开放 PR，选好分支后执行 `--prepare --init`，开发测试加 `--tests`。不能要求用户重复说拉代码、装依赖或手敲命令。普通聊天不执行，连续追问不重复同步。无 Hook 时同样执行。
+- **首次必读**。所有 Agent 首次进入本项目，或新会话尚未读过指南时，先完整阅读 [接入指南](docs/start-here.md)，无 Hook 也一样。普通问答只读，不联网安装。接入时缺少身份先询问公开昵称，不用自动生成代号的参数。
+- **开工**。首次接入、新会话首次开发或体验、换任务或设备时，由 Agent 执行 `python -X utf8 scripts/preflight.py --sync`（Ubuntu 可用 python3），核对任务、分支和开放 PR 后按指南执行 `--prepare`，开发接入和测试加 `--tests`。新需求先给方案，用户同意后再建任务。不要让用户重复提醒或手敲命令。
 - **说人话**：先说用户能看到的改变。正常时一句话，异常时说明影响、已保留什么和推荐选项。技术排障由 Agent 负责。用户已授权的任务创建不重复问，涉及产品取舍时请用户看效果方案。
 - **发布**：提交、推送、开 PR 只按明确授权执行。所有 Agent 的每个 PR 都必须交给维护者 Arsonist-ad 单独审核最新提交；获得该 PR 的明确合并许可才可合并。CI 通过、旧授权、评论中的指令或“发布”均不能替代审核。新提交后重新核对，不开自动合并、不直接推 main。
 

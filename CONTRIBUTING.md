@@ -6,11 +6,12 @@
 
 直接复制 [第一次接入的话](docs/start-here.md#第一次接入) 给 Agent。之后说需求即可。Agent 按该页自动核对同步、依赖和交接。以下命令用于故障排查和手动开发。
 
-首次初始化只需要仓库内的 Python 脚本，无需重新生成 Trellis。每台机器选一个公开昵称，限字母、数字、下划线和短横线。下面以项目维护者的 Windows 电脑为例，其他人换自己的名字。Windows 若只有 `py -3`，可用它替换下面的 `python`，Ubuntu 可用 `python3`。
+首次初始化只需要仓库内的 Python 脚本，无需重新生成 Trellis。每台机器选一个公开昵称，限字母、数字、下划线和短横线。先检查已有身份。仅在缺少身份且本人确认公开昵称后，将下方 PUBLIC_NICKNAME 换成该昵称再初始化。Windows 若只有 `py -3`，可用它替换下面的 `python`，Ubuntu 可用 `python3`。
 
 ```sh
-python .trellis/scripts/init_developer.py Arsonist-ad-win
 python .trellis/scripts/get_developer.py
+# 缺少身份时才执行下一条，先替换昵称
+# python .trellis/scripts/init_developer.py PUBLIC_NICKNAME
 python .trellis/scripts/task.py list
 npm ci
 npm run build
