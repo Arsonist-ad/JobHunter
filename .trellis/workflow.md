@@ -3,7 +3,7 @@
 ## JobHunter 团队入口
 
 先看 [项目约定](../AGENTS.md)、[分支与交接](spec/collaboration/index.md) 和 [贡献步骤](../CONTRIBUTING.md)。
-开工前核对任务归属及远端进度，按需阅读 frontend、backend、design、ai 规范。
+开工执行 [自动检查](../docs/start-here.md)，先同步再准备，核对任务归属、远端进度与相关规范。确认创建 PR 不代表允许合并。每个 PR 都要由维护者 Arsonist-ad 单独审查最新提交并明确同意。
 共享记录使用相对路径和虚构数据。交付前检查暂存差异与隐私，经过授权再推送任务分支并创建 PR。
 下文的 python3 命令在 Windows 可用 python 或 py -3。设备切换交接用任务目录 handoff.md。
 工作日志留在本机，自动提交关闭，Codex 默认 inline。
@@ -162,8 +162,8 @@ Phase 3: Finish  → verify, update spec, commit, and wrap up
 
 ### Request Triage
 
-- Simple conversation or small task: ask only whether this turn should create a Trellis task. If the user says no, skip Trellis for this session.
-- Complex task: ask whether you may create a Trellis task and enter planning. If the user says no, do not do broad inline implementation; explain, clarify scope, or suggest a smaller split.
+- Skip task creation for questions, onboarding and previews. For development, use existing authorization for task creation. Ask once only if permission is missing.
+- Plan complex changes first. If the user declines planning, clarify scope or suggest a smaller split.
 - User approval to create a task is not approval to start implementation. Planning still happens first.
 
 ### Planning Artifacts
@@ -185,14 +185,16 @@ Create new children with `task.py create "<title>" --slug <name> --parent <paren
 <!-- Per-turn breadcrumb: shown when there is no active task (before Phase 1) -->
 
 [workflow-state:no_task]
-No active task. First classify the current turn and ask for task-creation consent before creating any Trellis task.
-Simple conversation / small task: ask only whether this turn should create a Trellis task. If the user says no, skip Trellis for this session.
-Complex task: ask the user if you can create a Trellis task and enter the planning phase. If the user says no, explain, clarify scope, or suggest a smaller split.
+JobHunter：新会话首次开工或换任务时按 docs/start-here.md 运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
+当前没有任务。需要新建任务时先确认用户已授权，沿用明确授权的范围。
+日常问答、环境检查和项目体验无需建任务。真实开发按用户的明确授权创建任务，已授权的范围内不重复询问。
+复杂改动先用通俗中文说明预期效果，等用户确认方案再实施。
 [/workflow-state:no_task]
 
 <!-- Per-turn breadcrumb: shown when the active task record cannot be read. -->
 
 [workflow-state:task_error]
+JobHunter：新会话首次开工或换任务时按 docs/start-here.md 运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 The active task record could not be read. Do not create or activate another task.
 Inspect the task directory named above and repair its task.json. It must be a valid JSON object with a non-empty status.
 Preserve existing task fields and artifacts. If the correct status cannot be determined safely, ask the user before reconstructing the record.
@@ -209,6 +211,7 @@ Preserve existing task fields and artifacts. If the correct status cannot be det
 <!-- Per-turn breadcrumb: shown throughout Phase 1 (status='planning') -->
 
 [workflow-state:planning]
+JobHunter：新会话首次开工或换任务时按 docs/start-here.md 运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Load `trellis-brainstorm`; stay in planning.
 Lightweight: `prd.md` can be enough. Complex: finish `prd.md`, `design.md`, and `implement.md`; ask for review before `task.py start`.
 Multi-deliverable scope: consider a parent task plus independently verifiable child tasks; dependencies must be written in child artifacts, not implied by tree position.
@@ -222,6 +225,7 @@ Sub-agent mode: curate `implement.jsonl` and `check.jsonl` as spec/research mani
      into a sub-agent. -->
 
 [workflow-state:planning-inline]
+JobHunter：新会话首次开工或换任务时按 docs/start-here.md 运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Load `trellis-brainstorm`; stay in planning.
 Lightweight: `prd.md` can be enough. Complex: finish `prd.md`, `design.md`, and `implement.md`; ask for review before `task.py start`.
 Multi-deliverable scope: consider a parent task plus independently verifiable child tasks; dependencies must be written in child artifacts, not implied by tree position.
@@ -242,6 +246,7 @@ Inline mode: skip jsonl curation; Phase 2 reads artifacts/specs via `trellis-bef
 Sub-agent dispatch protocol applies to all platforms and all sub-agents, including native Codex `SubagentStart` context injection with child-side pull fallback, class-2 Gemini/Qoder/Copilot/Reasonix/Trae/Grok/Kimi Code, hook-backed ZCode/Snow, and `trellis-research`: every dispatch prompt starts with `Active task: <task path from task.py current>` before role-specific instructions. On Grok Build, use `spawn_subagent` with `subagent_type` set to the Trellis agent name (e.g. `trellis-implement`). On Kimi Code, dispatch the built-in `coder` / `explore` sub-agent with the matching `.kimi-code/skills/trellis-<role>/SKILL.md` instructions.
 
 [workflow-state:in_progress]
+JobHunter：新会话首次开工或换任务时按 docs/start-here.md 运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Tools: `trellis-implement` / `trellis-research` are sub-agent types only (Task/Agent tool, NOT Skill; there is no skill by these names). `trellis-update-spec` is a skill. `trellis-check` exists as both; prefer the Agent form when verifying after code changes.
 Flow: `trellis-implement` -> `trellis-check` -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Main-session default: dispatch implement/check sub-agents. Sub-agent self-exemption: if already running as `trellis-implement`, do NOT spawn another `trellis-implement` or `trellis-check`; if already running as `trellis-check`, do NOT spawn another `trellis-check` or `trellis-implement`. Dispatch is main session only.
@@ -254,6 +259,7 @@ Dispatch prompt starts with `Active task: <task path from task.py current>`. Rea
      instead of dispatching sub-agents. -->
 
 [workflow-state:in_progress-inline]
+JobHunter：新会话首次开工或换任务时按 docs/start-here.md 运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Flow: `trellis-before-dev` -> edit -> `trellis-check` -> validation -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Do not dispatch implement/check sub-agents in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
@@ -276,6 +282,7 @@ Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, p
      channel as the live blocks. -->
 
 [workflow-state:completed]
+JobHunter：新会话首次开工或换任务时按 docs/start-here.md 运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Code committed. Run `/trellis:finish-work`; if dirty, return to Phase 3.4 first.
 [/workflow-state:completed]
 
@@ -670,7 +677,7 @@ This section is for developers who want to modify the Trellis workflow itself. A
 ### Changing what a step means
 
 Edit the corresponding step's walkthrough body in the Phase 1 / 2 / 3 sections above. Critical invariants:
-- No active task must triage first and ask for task-creation consent before creating a Trellis task.
+- No active task: classify first and ensure task creation is authorized before creating a task.
 - Planning must distinguish lightweight PRD-only tasks from complex tasks that require `prd.md`, `design.md`, and `implement.md` before start.
 - Every required execution path must keep the Phase 3.4 commit reminder reachable before `/trellis:finish-work`.
 

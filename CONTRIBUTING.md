@@ -2,9 +2,9 @@
 
 只想试用请看 [README](README.md)。参与开发请先读 [产品范围](docs/product.md)、[路线图](ROADMAP.md) 和 [隐私约定](docs/privacy.md)。
 
-## 把下面一段交给新电脑上的 Codex
+## 朋友第一次接入
 
-> 在当前电脑上接入 Arsonist-ad/JobHunter。先查有没有现成的仓库，有就核对 origin、分支和未提交改动，避免覆盖。没有就用 HTTPS 克隆 https://github.com/Arsonist-ad/JobHunter.git 。打开仓库根目录，读取 AGENTS.md 和 CONTRIBUTING.md。若当前分支没有这些文件，请先核实协作配置 PR 是否已合并。检查 Git、Node.js 22.12+、Python 3.10+，按本文创建本机 Trellis 身份，已有身份保留。用 npm ci 和 npm run build 验证项目，列出当前共享任务。检查 Hooks 命令并说明我需要在本机审核什么。不要改全局设置、操作私人资料、替我批准脚本、提交或推送。最后报告分支、构建结果和未完成项。
+直接复制 [第一次接入的话](docs/start-here.md#第一次接入) 给 Agent。之后说需求即可。Agent 按该页自动核对同步、依赖和交接。以下命令用于故障排查和手动开发。
 
 首次初始化只需要仓库内的 Python 脚本，无需重新生成 Trellis。每台机器选一个公开昵称，限字母、数字、下划线和短横线。下面以项目维护者的 Windows 电脑为例，其他人换自己的名字。Windows 若只有 `py -3`，可用它替换下面的 `python`，Ubuntu 可用 `python3`。
 
@@ -56,7 +56,7 @@ git diff --cached --check
 python scripts/check_public.py --staged
 ```
 
-经授权提交后再执行 `git push -u origin HEAD`。在 GitHub 选本分支向 main 发 PR，填写模板，请另一人审查。优先核对数据丢失、隐私、模型费用、兼容性和回归测试。两端 CI 通过且审查意见已处理后由维护者合并。仓库规则是否强制执行取决于 GitHub 设置。禁止强推 main。
+经授权提交后再执行 `git push -u origin HEAD`。在 GitHub 选本分支向 main 发 PR，填写模板，请另一人审查。优先核对数据丢失、隐私、模型费用、兼容性和回归测试。每个 Agent 的 PR 由维护者 Arsonist-ad 逐项审核最新提交。两端 CI 通过、审查意见已处理且维护者对本 PR 单独明确批准后才可合并。不得沿用之前的授权或开启自动合并。仓库规则是否强制执行取决于 GitHub 设置。禁止强推 main。
 
 ## 换电脑
 

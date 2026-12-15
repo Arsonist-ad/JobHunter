@@ -2,6 +2,8 @@
 
 ## 开工
 
+先按 [开工助手](../../../docs/start-here.md) 核对版本，再选分支、准备环境。不要误把上次会话的任务当成新需求，尤其当分支提交已经进入主线时。每个 PR 的最新提交都需维护者单独审核和授权合并。
+
 按 [贡献指南](../../../CONTRIBUTING.md) 同步，检查远端分支和打开的 PR。任务在各自分支里，单看本地列表可能看不到别人刚认领的任务。为同一模块指定一位负责人，独立改动分支分开，避免多人同时修改同一任务的状态。
 
 ## Trellis 操作示例
@@ -10,7 +12,7 @@
 
 ```sh
 python .trellis/scripts/task.py list
-python .trellis/scripts/task.py create "区分 Windows 模型连接错误" --slug windows-api
+python .trellis/scripts/task.py create "区分 Windows 模型连接错误" --description "提供脱敏诊断" --slug windows-api
 python .trellis/scripts/task.py set-branch TASK fix/windows-api
 python .trellis/scripts/task.py set-base-branch TASK main
 python .trellis/scripts/task.py add-context TASK implement .trellis/spec/backend/index.md "连接和错误处理"
