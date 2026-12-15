@@ -9,6 +9,10 @@ Initialize a Trellis-managed development session. This platform has no session-s
 
 ---
 
+## JobHunter 开工入口
+
+按 [开工助手](../../../docs/start-here.md) 处理接入、开发和体验。当前会话首次开工、换任务或设备时由 Agent 先运行 scripts/preflight.py --sync，核对分支与 PR 后再按需 --prepare。闲聊不运行安装。不要向用户索取技术命令。每个 PR 必须单独交维护者审核。
+
 ## Step 1: Current state
 Identity, git status, current task, active tasks, journal location.
 
@@ -47,7 +51,7 @@ From Step 1 you know the current task and status. Check the task directory:
   ```bash
   python3 ./.trellis/scripts/get_context.py --mode phase --step 2.1 --platform codex
   ```
-- **No active task** → classify first. For simple conversation / small task, ask only whether this turn should create a Trellis task. For complex work, ask whether you may create a Trellis task and enter planning. If the user says no, skip Trellis for this session.
+- **No active task** → classify first. 聊天、接入、同步和体验不必建任务。开发按明确授权创建任务，已有授权不重复问。复杂改动展示简短的产品方案，等用户确认再实施。
 
 ---
 

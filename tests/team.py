@@ -52,5 +52,10 @@ with TemporaryDirectory() as tmp:
         assert (repo/command[-1]).is_file()
         if event=="UserPromptSubmit":
             state=run(sys.executable,*command[1:],stdin=json.dumps({"session_id":"sample","prompt":"test"}))
-            assert "workflow-state" in json.loads(state)["hookSpecificOutput"]["additionalContext"]
+            context=json.loads(state)["hookSpecificOutput"]["additionalContext"]
+            assert "workflow-state" in context and "preflight.py --sync" in context
+            workflow=(repo/".trellis/workflow.md").read_text(encoding="utf8")
+            for phase in ("planning","planning-inline","in_progress","in_progress-inline","no_task"):
+                block=workflow.split(f"\n[workflow-state:{phase}]\n")[1].split(f"[/workflow-state:{phase}]")[0]
+                assert "preflight.py --sync" in block and "单独审核" in block
 print("Team setup PASS")
