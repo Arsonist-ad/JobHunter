@@ -61,7 +61,42 @@ with patch.object(adapter.http.client,"HTTPSConnection") as transport:
     conn.getresponse.return_value.read.return_value=b"invalid"
     assert adapter.check_model(trial,saved)["code"]=="format"
 
+questions=[
+    dict(id="work",type="multiple",question="你在公众号负责什么？",options=["排版","采访","选题"],dependsOn="",when=""),
+    dict(id="method",type="single",question="你用什么方式采访？",options=["线上","线下"],dependsOn="work",when="采访"),
+    dict(id="stage",type="single",question="文章进展如何？",options=["初稿","发布"],dependsOn="",when=""),
+    dict(id="more",type="text",question="还有具体反馈吗？",options=[],dependsOn="",when=""),
+]
+survey_ctx=dict(survey=True,finish=False,turns=[dict(answer="帮社团做了公众号")])
+assert adapter.parse(json.dumps(dict(questions=questions)),survey_ctx)["questions"]==questions
+legacy=dict(question="你负责什么？",title="项目",mine="",team="",polished="",skills=[])
+assert adapter.parse(json.dumps(legacy),{})==legacy
+assert "questions" not in adapter.reply_schema({"finish":True})["required"]
+with patch.object(adapter.shutil,"which",return_value="mock-codex"), patch.object(adapter.subprocess,"run",
+        return_value=adapter.subprocess.CompletedProcess([],0,b"Logged in using ChatGPT",b"")):
+    def fake_questions(args, folder, env, message, emit):
+        schema=json.loads(Path(args[args.index("--output-schema")+1]).read_text())
+        assert "questions" in schema["required"] and "question" not in schema["required"]
+        assert "一次生成" in message and "帮社团做了公众号" in message
+        Path(args[args.index("--output-last-message")+1]).write_text(json.dumps({"questions":questions}))
+        return {"input_tokens":12,"output_tokens":8}
+    with patch.object(adapter,"run_stream",side_effect=fake_questions) as stream:
+        response=adapter.generate(dict(survey_ctx,provider="codex"))
+        assert response=={"questions":questions,"tokens":20} and stream.call_count==1
+for invalid in [None, [], [questions[1]], [*questions,questions[0]], [dict(questions[0],options=["重复","重复"])],
+                [dict(questions[0],type="html")], [dict(questions[0],options=["A",123])],
+                [questions[0],dict(questions[1],when="其他")], [dict(questions[0],question=" ")],
+                [dict(questions[0],id=str(i),question=str(i)) for i in range(7)]]:
+    try:
+        adapter.parse(json.dumps(dict(questions=invalid)),survey_ctx)
+    except (ValueError, KeyError):
+        pass
+    else:
+        raise AssertionError("accepted invalid questionnaire")
+
 class Fixture(BaseHTTPRequestHandler):
+    calls=[]
+    mode="normal"
     trials = 0
     def do_POST(self):
         assert self.path=="/v1/chat/completions"
@@ -78,9 +113,18 @@ class Fixture(BaseHTTPRequestHandler):
             return
         ctx=json.loads(payload["messages"][1]["content"])
         assert "key" not in ctx and "profile" not in ctx
-        q = "你在公众号负责什么？" if not ctx["finish"] and len(ctx["turns"])==1 else ""
-        draft=dict(question=q,title="社团公众号",mine="排版",team="",skills=["内容排版"],
+        Fixture.calls.append(ctx)
+        draft=dict(question="",title="社团公众号",mine="排版",team="",skills=["内容排版"],
                    polished="承担公众号图文排版。" if ctx.get("previous") else "负责公众号排版。")
+        if ctx.get("survey"):
+            assert not ctx["finish"] and "questions" in payload["messages"][0]["content"]
+            assert ctx["turns"][0]["answer"].startswith("帮社团")
+            draft=dict(questions=questions) if Fixture.mode!="enough" else dict(draft,questions=[])
+        if Fixture.mode=="bad":
+            draft={"questions":[questions[1]]}
+        if Fixture.mode=="wait":
+            waiting.set()
+            assert release.wait(10)
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps({"usage":{"prompt_tokens":80,"completion_tokens":20},"choices":[{"message":{"content":json.dumps(draft)}}]}).encode())
@@ -114,6 +158,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     page=browser.new_page(viewport={"width":1340,"height":880})
     page.set_default_timeout(15000)
     page.on("pageerror",lambda e: print(e))
+    waiting,release=threading.Event(),threading.Event()
     page.goto(start.ORIGIN)
     click=lambda text:page.get_by_text(text,exact=True).first.click()
     click("跳过")
@@ -279,9 +324,52 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.get_by_label("API Key").fill("test-only")
     click("启用 AI")
     send.click()
-    page.get_by_text("你在公众号负责什么？").wait_for()
-    page.get_by_label("回答问题").fill("排版")
-    send.click()
+    work_question=page.locator(".survey-title").get_by_text("你在公众号负责什么？",exact=True)
+    work_question.wait_for()
+    assert len(Fixture.calls)==1
+    assert Fixture.calls[0]["turns"][0]["answer"]=="帮社团做了公众号"
+    page.set_viewport_size({"width":360,"height":800})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    bar=page.locator(".survey-submit").bounding_box()
+    assert bar["y"]+bar["height"]<=page.locator("aside").bounding_box()["y"]+1
+    click("采访")
+    click("线上")
+    click("排版")
+    click("采访")
+    assert page.get_by_text("你用什么方式采访？").count()==0
+    click("初稿")
+    click("发布")
+    assert page.get_by_role("button",name="初稿").get_attribute("aria-pressed")=="false"
+    page.locator("#survey-stage").get_by_role("button",name="清空").click()
+    page.get_by_role("textbox",name="还有具体反馈吗？",exact=True).fill("待核对")
+    page.locator("#survey-more").get_by_role("button",name="清空").click()
+    page.locator("#survey-more").get_by_role("button",name="跳过").click()
+    assert len(Fixture.calls)==1
+    click("预览经历草稿")
+    page.get_by_text("负责公众号排版。",exact=True).wait_for()
+    assert len(Fixture.calls)==2 and Fixture.calls[-1]["finish"]
+    assert [t["answer"] for t in Fixture.calls[-1]["turns"]]==["帮社团做了公众号","排版"]
+    assert "线上" not in json.dumps(Fixture.calls[-1],ensure_ascii=False)
+    click("返回修改回答")
+    page.set_viewport_size({"width":1280,"height":850})
+    work_question.click()
+    assert not page.get_by_role("button",name="排版",exact=True).count()
+    work_question.click()
+    assert page.get_by_role("button",name="排版",exact=True).get_attribute("aria-pressed")=="true"
+    Fixture.mode="bad"
+    click("预览经历草稿")
+    page.get_by_role("alert").filter(has_text="内容已保留").wait_for()
+    assert len(Fixture.calls)==3
+    assert page.get_by_role("button",name="排版",exact=True).get_attribute("aria-pressed")=="true"
+    Fixture.mode="wait"
+    click("预览经历草稿")
+    assert waiting.wait(5)
+    click("取消")
+    release.set()
+    assert len(Fixture.calls)==4
+    assert page.get_by_role("button",name="排版",exact=True).is_enabled()
+    Fixture.mode="normal"
+    click("预览经历草稿")
     page.get_by_text("负责公众号排版。",exact=True).wait_for()
     click("核对经历")
     assert page.request.get(start.ORIGIN+"/records").json()==[]
@@ -326,13 +414,42 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.get_by_label("服务地址").fill("https://other.invalid/v1")
     assert page.get_by_role("button",name="启用 AI",exact=True).is_disabled()
     page.get_by_label("关闭",exact=True).click()
+    before_calls=len(Fixture.calls)
+    Fixture.mode="bad"
+    box.fill("帮社团做了公众号，我负责排版")
+    send.click()
+    page.get_by_role("alert").filter(has_text="有效问卷").wait_for()
+    assert box.input_value()=="帮社团做了公众号，我负责排版"
+    Fixture.mode="enough"
+    send.click()
+    page.get_by_text("负责公众号排版。",exact=True).wait_for()
+    assert len(Fixture.calls)==before_calls+2 and not page.locator(".survey").count()
+    assert len(records())==1
+    page.once("dialog",lambda d:d.accept())
+    click("结束记录")
+    Fixture.mode="normal"
     box.fill("帮社团做了公众号")
     send.click()
-    page.get_by_text("你在公众号负责什么？").wait_for()
+    work_question.wait_for()
+    click("排版")
+    click("采访")
+    click("线下")
+    click("经历库")
+    click("成长首页")
+    assert page.get_by_role("button",name="线下",exact=True).get_attribute("aria-pressed")=="true"
+    page.once("dialog",lambda d:d.accept())
+    click("重新填写")
+    assert not page.locator("#survey-method").count()
+    click("排版")
     page.get_by_role("button",name="AI 已启用").click()
     click("清除 AI 配置")
     page.get_by_text("配置 AI").wait_for()
     assert not cfg.exists()
+    before_calls=len(Fixture.calls)
+    click("本地整理草稿")
+    click("返回修改回答")
+    assert len(Fixture.calls)==before_calls
+    assert page.get_by_role("button",name="排版",exact=True).get_attribute("aria-pressed")=="true"
     assert len(page.request.get(start.ORIGIN+"/records").json())==1
     def fake_codex(args,**kw):
         if args[1:] == ["login","status"]:
@@ -372,7 +489,9 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         click("启用 AI")
         box.fill("帮社团做了公众号")
         send.click()
-        page.get_by_text("你在公众号负责什么？").wait_for()
+        work_question.wait_for()
+        page.locator("#survey-work").get_by_role("button",name="其他").click()
+        page.get_by_label("其他回答").fill("负责排版")
         page.get_by_role("button",name="AI 已启用").click()
         click("本机 Codex")
         page.get_by_label("模型版本").select_option("gpt-6-luna")
@@ -388,8 +507,8 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.get_by_label("允许 AI 参考基本资料").check()
         click("保存资料")
         page.locator("dialog").wait_for(state="detached")
-        page.get_by_label("回答问题").fill("负责排版")
-        send.click()
+        assert page.get_by_label("其他回答").input_value()=="负责排版"
+        click("预览经历草稿")
         page.get_by_role("progressbar").wait_for()
         page.get_by_text("Codex 正在重连 2/5").wait_for()
         page.get_by_text("1 秒",exact=True).wait_for()

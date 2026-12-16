@@ -197,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                         cfg=read_config()
                         if cfg.get("revision") != data["revision"]:
                             return self.send_data(json.dumps({"error":"配置已变更，请刷新页面。"}).encode())
-                        data={**{k:data[k] for k in ("kind","turns","finish","facts","previous") if k in data},**cfg}
+                        data={**{k:data[k] for k in ("kind","turns","finish","facts","previous","survey") if k in data},**cfg}
                     elif data.get("provider")=="codex":
                         return self.send_error(403)
                     if share is True:
@@ -214,7 +214,8 @@ class Handler(BaseHTTPRequestHandler):
                         self.wfile.flush()
                     result = generate(data,lambda stage:event({"stage":stage}))
                 except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError):
-                    result = {"error":"请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。"}
+                    result = {"error":"模型未返回有效问卷，请核对服务配置或切换模型。" if data.get("survey") is True
+                              else "请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。"}
                 except (OSError,http.client.HTTPException) as exc:
                     result = {"error":diagnosis(exc,"response")[1]+" 请求可能已计费，未自动重发。"}
                 if not streaming:
