@@ -28,7 +28,8 @@ class Check(unittest.TestCase):
         self.commit(self.author, "one")
         self.git(self.author, "push", "origin", "main")
         self.git(self.home, "clone", str(self.remote), str(self.repo))
-        self.patches = [patch.object(pf, "ROOT", self.repo),
+        self.patches = [patch.object(pf.review_inbox, "check", return_value=[]),
+                        patch.object(pf, "ROOT", self.repo),
                         patch.object(pf, "TRUSTED", {str(self.remote)})]
         for p in self.patches:
             p.start()
