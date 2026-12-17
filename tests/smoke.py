@@ -447,10 +447,39 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert not cfg.exists()
     before_calls=len(Fixture.calls)
     click("本地整理草稿")
+    click("核对新经历")
+    assert page.get_by_label("我具体").input_value()=="排版"
+    page.keyboard.press("Escape")
     click("返回修改回答")
     assert len(Fixture.calls)==before_calls
     assert page.get_by_role("button",name="排版",exact=True).get_attribute("aria-pressed")=="true"
     assert len(page.request.get(start.ORIGIN+"/records").json())==1
+    # Rebuild from current answers only. Progress and team feedback aren't personal work.
+    click("排版")
+    click("发布")
+    page.get_by_label("还有具体反馈吗？").fill("团队收到好评")
+    click("本地整理草稿")
+    click("核对新经历")
+    assert page.get_by_label("我具体").input_value()==""
+    assert page.get_by_label("团队成果").input_value()=="团队收到好评"
+    page.keyboard.press("Escape")
+    click("返回修改回答")
+    page.get_by_label("还有具体反馈吗？").fill("我负责校对，团队收到好评")
+    click("排版")
+    click("选题")
+    click("本地整理草稿")
+    click("核对新经历")
+    assert page.get_by_label("我具体").input_value()=="排版、选题；我负责校对"
+    assert page.get_by_label("团队成果").input_value()=="团队收到好评"
+    click("保存经历")
+    page.locator("dialog").wait_for(state="detached")
+    page.reload()
+    click("简历素材")
+    local=page.get_by_role("checkbox",name="选择帮社团做了公众号",exact=True)
+    expect(local).to_be_enabled()
+    local.check()
+    assert page.locator("pre").inner_text()=="帮社团做了公众号\n• 排版、选题；我负责校对"
+    assert len(Fixture.calls)==before_calls
     def fake_codex(args,**kw):
         if args[1:] == ["login","status"]:
             return adapter.subprocess.CompletedProcess(args,0,b"",b"Logged in using ChatGPT")

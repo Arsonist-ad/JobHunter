@@ -491,7 +491,7 @@ function App(){
    if(thinking||changing)return
    const all=[...turns,...responses]
    if(!config.enabled){
-     const {record}=interview(topic,turns)
+     const {record}=interview(topic,all)
      showRecord(topic,all,{...record,skills:'',polished:''})
      return
    }
