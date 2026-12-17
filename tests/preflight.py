@@ -58,6 +58,39 @@ class Check(unittest.TestCase):
         self.assertNotIn(str(self.home), log.getvalue())
         return log.getvalue()
 
+    def test_overlap(self):
+        self.git(self.author, "switch", "-c", "feat/peer")
+        self.commit(self.author, "peer")
+        (self.author/"extra.js").write_text("sample")
+        self.git(self.author, "add", "extra.js")
+        self.git(self.author, "commit", "-m", "add file")
+        self.git(self.author, "push", "origin", "feat/peer")
+        self.git(self.repo, "fetch", "origin")
+
+        def report(*paths):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                pf.overlap(paths)
+            return out.getvalue()
+
+        self.assertIn("未发现同改", report())
+        self.assertIn("index.html", report("./index.html"))
+        (self.repo/"extra.js").write_text("different")
+        self.assertIn("extra.js", report())
+        (self.repo/"extra.js").unlink()
+        (self.repo/"index.html").write_text("local")
+        self.assertIn("index.html", report())
+        self.git(self.repo, "add", "index.html")
+        self.assertIn("index.html", report())
+        self.git(self.repo, "switch", "-c", "feat/peer")
+        self.assertEqual("", report("index.html"))
+        self.git(self.repo, "switch", "-c", "feat/mine")
+        self.commit(self.repo, "mine")
+        self.assertIn("feat/peer", report())
+        self.git(self.author, "push", "origin", "HEAD:main")
+        self.git(self.repo, "fetch", "origin")
+        self.assertEqual("", report("index.html"))
+
     def test_fast_forward(self):
         self.update()
         self.assertIn("已更新", self.check_sync(True))

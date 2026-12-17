@@ -110,6 +110,43 @@ def sync():
     return True
 
 
+def overlap(planned=()):
+    """Compare path names only. A shared path is a prompt to coordinate, not a conflict."""
+    base = "refs/remotes/origin/main"
+    current = branch()
+    if not current or git("rev-parse", "--is-shallow-repository") != "false":
+        raise Blocked("当前分支或历史不完整，请核对开放 PR 的改动文件。")
+    refs = git("for-each-ref", "--format=%(refname)", "--no-merged="+base,
+               "refs/remotes/origin/", error="缺少主线记录，请先核对远端。")
+    peers = [ref for ref in refs.splitlines()
+             if ref not in ("refs/remotes/origin/"+current, "refs/remotes/origin/HEAD")]
+    if not peers:
+        return
+
+    def names(*args):
+        return set(git(*args).rstrip("\0").split("\0")) - {""}
+
+    def changes(tip):
+        return names("diff", "--no-ext-diff", "--name-only", "--no-renames", "-z",
+                     base+"..."+tip, "--")
+
+    ours = changes("HEAD") | names("diff", "--name-only", "--no-renames", "-z", "HEAD", "--")
+    ours |= names("ls-files", "-z", "--others", "--exclude-standard")
+    ours |= {path.replace("\\", "/").removeprefix("./") for path in planned}
+    for ref in peers[:20]:
+        name = ref.removeprefix("refs/remotes/origin/")
+        if not re.fullmatch(r"[\w./-]+", name):
+            name = "另一个分支"
+        shared = sorted(ours & changes(ref))
+        if shared:
+            safe = [f for f in shared if re.fullmatch(r"[\w ./-]+", f)]
+            print(f"请核对分工：与 {name} 同改 {len(shared)} 个文件。", "、".join(safe[:6]))
+        else:
+            print(f"本地记录中 {name} 尚未合入，当前未发现同改文件。")
+    if len(peers)>20:
+        print("仅检查了 20 个分支，请助手补查其余开放 PR。")
+
+
 def tasks():
     # An ancestry match is a hint only. Squash merges and deleted refs need PR evidence.
     for path in sorted((ROOT/".trellis/tasks").glob("*/task.json")):
@@ -255,6 +292,7 @@ def prepare(apply, tests):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--overlap", nargs="*", metavar="FILE", help="按本地远端记录核对当前及计划修改的文件")
     mode.add_argument("--reviews",action="store_true",help="仅查询审核摘要，不同步或安装")
     mode.add_argument("--sync",action="store_true",help="刷新 origin，只读核对审核反馈，安全时仅快进当前跟踪分支")
     mode.add_argument("--prepare",action="store_true",help="按需安装及构建已核对的本地版本")
@@ -268,6 +306,12 @@ def main():
     if git("rev-parse","--is-inside-work-tree",optional=True)!="true":
         raise Blocked("需要 Git 和完整项目仓库，请检查是否仅下载了压缩包。")
     print("当前分支",branch() or "未检出分支","·",git("rev-parse","--short","HEAD"))
+    if args.overlap is not None:
+        if not trusted():
+            raise Blocked("项目来源未核实，请助手核对原仓库。")
+        print("仅比较本地远端记录，需对照开放 PR 与任务。")
+        overlap(args.overlap)
+        return 0
     if args.reviews:
         if not trusted():
             raise Blocked("来源未核实，请助手核对原仓库与个人副本。")
@@ -277,6 +321,11 @@ def main():
         return 2 if review_inbox.FALLBACK in lines or review_inbox.PARTIAL in lines else 0
     if args.sync:
         ok=sync()
+        if trusted():
+            try:
+                overlap()
+            except Blocked:
+                print("无法完整比较分工，请手动核对开放 PR。")
         tasks()
         return 0 if ok else 2
     if not trusted():
