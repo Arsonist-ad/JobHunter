@@ -480,6 +480,43 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     local.check()
     assert page.locator("pre").inner_text()=="帮社团做了公众号\n• 排版、选题；我负责校对"
     assert len(Fixture.calls)==before_calls
+
+    # 同一分工题中的选项、团队反馈和他人分工，分别核对保存后的简历素材。
+    for title,pick,note,mine,team in [
+        ("公众号团队反馈","排版","团队收到好评","排版","团队收到好评"),
+        ("公众号多人分工","","我负责排版，其他人负责采访","我负责排版",""),
+    ]:
+        click("成长首页")
+        page.get_by_role("button",name="配置 AI").click()
+        vendor.select_option("")
+        page.get_by_label("服务地址").fill(f"http://127.0.0.1:{model.server_port}/v1")
+        page.get_by_label("模型名称").fill("fixture")
+        page.get_by_label("API Key").fill("test-only")
+        click("启用 AI")
+        box.fill("帮社团做了公众号")
+        send.click()
+        work_question.wait_for()
+        if pick:
+            click(pick)
+        page.locator("#survey-work").get_by_role("button",name="其他").click()
+        page.get_by_label("其他回答").fill(note)
+        page.get_by_role("button",name="AI 已启用").click()
+        click("清除 AI 配置")
+        page.get_by_text("配置 AI").wait_for()
+        before_calls=len(Fixture.calls)
+        click("本地整理草稿")
+        click("核对新经历")
+        assert page.get_by_label("我具体").input_value()==mine, title
+        assert page.get_by_label("团队成果").input_value()==team, title
+        page.get_by_label("标题").fill(title)
+        click("保存经历")
+        page.locator("dialog").wait_for(state="detached")
+        page.reload()
+        click("简历素材")
+        page.get_by_role("checkbox",name="选择"+title,exact=True).check()
+        assert page.locator("pre").inner_text()==title+"\n• "+mine
+        assert len(Fixture.calls)==before_calls
+
     def fake_codex(args,**kw):
         if args[1:] == ["login","status"]:
             return adapter.subprocess.CompletedProcess(args,0,b"",b"Logged in using ChatGPT")

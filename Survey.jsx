@@ -4,7 +4,8 @@ import {ArrowRight,Check,ChevronDown,ChevronRight,CornerDownRight,Plus,Quote,Rot
 const empty={picks:[],note:''}
 
 function answer(value=empty){
- return value.skip?'':[...value.picks,value.note.trim()].filter(Boolean).join('、')
+ // 多选项属于同一组，另起分句保留补充文本的主语边界。
+ return value.skip?'':[value.picks.join('、'),value.note.trim()].filter(Boolean).join('；')
 }
 
 // Parents always precede children. Rebuild in order so hiding a branch also drops its descendants.
