@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+import review_inbox
+
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "github.com"
 TRUSTED = {prefix+"Arsonist-ad/JobHunter"+suffix
@@ -70,9 +72,12 @@ def sync():
     # Explicit refspec prevents pulling into local heads; never prune user branches.
     if git("fetch","--no-tags","--no-recurse-submodules","origin",
            "+refs/heads/*:refs/remotes/origin/*",timeout=30,optional=True) is None:
-        print("离线或读取失败，无法确认远端版本。保留本地工作，请检查网络、代理或授权。")
+        print("离线或读取失败，无法确认远端版本。保留本地工作，请检查网络、代理或授权。审核反馈未核实。")
         return False
     name = branch()
+    # Review availability never changes Git's safety checks or sync result.
+    for line in review_inbox.check(execute, name):
+        print(line)
     if not name or pending():
         print("有未提交内容、未完成操作或未处于分支上。已获取远端信息，保留现场。")
         return False
@@ -250,7 +255,8 @@ def prepare(apply, tests):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     mode=parser.add_mutually_exclusive_group()
-    mode.add_argument("--sync",action="store_true",help="刷新 origin，安全时仅快进当前跟踪分支")
+    mode.add_argument("--reviews",action="store_true",help="仅查询审核摘要，不同步或安装")
+    mode.add_argument("--sync",action="store_true",help="刷新 origin，只读核对审核反馈，安全时仅快进当前跟踪分支")
     mode.add_argument("--prepare",action="store_true",help="按需安装及构建已核对的本地版本")
     parser.add_argument("--tests",action="store_true",help="同时核对或准备测试环境")
     parser.add_argument("--init",action="store_true",help="首次准备时用随机公开代号初始化 Trellis")
@@ -262,6 +268,13 @@ def main():
     if git("rev-parse","--is-inside-work-tree",optional=True)!="true":
         raise Blocked("需要 Git 和完整项目仓库，请检查是否仅下载了压缩包。")
     print("当前分支",branch() or "未检出分支","·",git("rev-parse","--short","HEAD"))
+    if args.reviews:
+        if not trusted():
+            raise Blocked("来源未核实，请助手核对原仓库与个人副本。")
+        lines = review_inbox.check(execute, branch())
+        for line in lines:
+            print(line)
+        return 2 if review_inbox.FALLBACK in lines or review_inbox.PARTIAL in lines else 0
     if args.sync:
         ok=sync()
         tasks()
