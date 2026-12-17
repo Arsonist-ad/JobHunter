@@ -58,6 +58,6 @@ with TemporaryDirectory() as tmp:
             for phase in ("planning","planning-inline","in_progress","in_progress-inline","no_task"):
                 block=workflow.split(f"\n[workflow-state:{phase}]\n")[1].split(f"[/workflow-state:{phase}]")[0]
                 assert "preflight.py --sync" in block and "单独审核" in block
-                assert "docs/reviews.md" in block and "未解决讨论" in block
+                assert "docs/reviews.md" in block and "未解决讨论" in block and "--overlap" in block
 subprocess.run([sys.executable, "-X", "utf8", str(ROOT/"tests/review_inbox_test.py")], check=True)
 print("Team setup PASS")
