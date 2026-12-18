@@ -37,3 +37,7 @@ Trellis 的 `.agents/skills` 服务于开发者。求职能力属于产品代码
 - API 与 Codex 共用 job_parser.py 提示和验证。items 每条仅含 field 和原文 quote。duties 为职责，required 为硬性条件，preferred 为加分项。例「熟悉 SQL 优先」不能提取成硬条件「熟悉 SQL」。模型推断仍需人工核对。
 - 原文不存在、分类冲突、无效字段等情况拒绝整批。重复项去重。用户主动勾选才加入 extracted，与手填字段独立保存。原文改变时先复核或移除，保存再验证。不自动重发，空结果、取消和失败继续手填。
 - tests/test_job_parser.py 校验三份样例及两种模型适配，tests/jobs_smoke.py 校验确认、取消、超时、原句核对、保存及迁移。仅使用替身。
+
+## 人岗匹配的候选证据
+
+仅在本人点击确认后请求 /matching/suggest。传入配置版本、匹配版本、岗位 ID 与版本、要求键和有序经历 ID/版本对。服务端重新校验并生成模型输入 requirement 和 contributions，不带标题、资料、团队成果、其他经历和备注。最多 30 条、16000 字。仅接受 indices 非负整数数组并校验边界。例「访谈同学」可以支持用户访谈，制作报名页不能证明主持活动。空结果或失败允许手动关联，模型不能直接写入匹配结论。测试见 tests/test_matching.py 与 tests/matching_smoke.py。

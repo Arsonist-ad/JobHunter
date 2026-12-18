@@ -1,0 +1,37 @@
+.match,.matchPop{overflow-wrap:anywhere}
+.match h1{font-size:26px;margin:8px 0 14px}
+.match label{min-width:0;grid-template-columns:minmax(0,1fr)}
+.match select{width:100%;max-width:100%;background:#f1edf9}
+.match .jump{display:none}
+.matchGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,30%);gap:18px;margin-top:18px}
+.matchGrid>*,.match fieldset{min-width:0}
+.matchSummary,.matchPanel,.matchCard{background:white;padding:20px;border-radius:20px}
+.matchSummary{background:#eae3fc;color:#463673}
+.matchPanel{align-self:start}
+.matchCard{margin-top:12px}
+.matchCard h3{font-size:17px;margin:10px 0 4px;white-space:pre-wrap}
+.match p,.matchPop p{color:var(--muted);line-height:1.6;font-size:14px;margin:6px 0 14px}
+.matchPanel p{white-space:pre-wrap}
+.match blockquote,.matchPop blockquote{margin:12px 0;border-left:3px solid #c6b6ed;padding:10px 14px;background:var(--bg);white-space:pre-wrap;line-height:1.6}
+.matchActions,.matchChoice,.verdict,.matchCard .line{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.matchChoice{font-weight:600;font-size:15px;cursor:pointer}
+.matchChoice input[type=checkbox]{margin:0 4px 0 0}
+.matchActions select{max-width:min(100%,210px);width:auto}
+.matchCard button,.matchActions select{font-size:14px;padding:10px 13px;background:#f0eafd;color:var(--p)}
+.matchCard button:hover,.matchCard select:hover{background:#e3d8fc}
+.verdict{background:#fff2d8;color:#845000;font-size:13px;padding:5px 10px;border-radius:16px}
+.verdict.supported{background:#ddf5ea;color:#11604a}
+.verdict.gap{background:#ffe6e6;color:#982337}
+.verdict.optional{background:#efedf4;color:var(--muted)}
+.jobActions{gap:4px}
+.matchPop{padding-top:8px}
+@media(max-width:960px){
+ .matchGrid{grid-template-columns:minmax(0,1fr);gap:12px}
+ .matchCard,.matchPanel,.matchSummary{padding:15px}
+ .matchPanel{scroll-margin:110px}
+ .jobs .heading{flex-wrap:wrap;gap:8px}
+ .jobs .jobActions button{font-size:14px;padding:9px}
+ .match select{scroll-margin:110px}
+ .match .jump{display:flex}
+ .match h1{font-size:22px}
+}
