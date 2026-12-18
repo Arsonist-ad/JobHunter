@@ -134,7 +134,7 @@ export default function Jobs({Modal,headers,tell,ai}){
        {sections.map(([k,label])=>active[k]&&<div key={k}><h3>{label} <small>本人补充</small></h3><div className="jobText">{active[k]}</div></div>)}
        {active.notes&&<><h3>个人备注</h3><div className="jobText">{active.notes}</div></>}
        {error&&<p role="alert">{error}</p>}
-       {removing?<><p>删除这个岗位及其原文和备注？此操作不可撤销，已有经历不受影响。</p>
+       {removing?<><p>删除这个岗位及其原文和备注？不可撤销。经历与已保存的简历副本会保留，删除后不能继续编辑该岗位稿。</p>
          <div className="line"><button disabled={busy} onClick={()=>remove(false)}>取消</button>
          <button className="primary" disabled={busy} onClick={()=>save({id:active.id,version:active.version,delete:true})}>确认删除岗位</button></div></>
        :<div className="line"><button onClick={()=>remove(true)}><Trash2 size={17}/>删除岗位</button>

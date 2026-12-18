@@ -16,6 +16,8 @@ from pathlib import Path
 from contextlib import closing
 import jobs
 import matching
+import resumes
+import resume_pdf
 from storage import Locations, StorageError, storage_message, open_db
 
 DIST = Path(__file__).resolve().parent / "dist"
@@ -39,6 +41,7 @@ def init_db():
     with closing(open_db(DB) if existing else sqlite3.connect(DB)) as db, db:
         jobs.ensure_table(db)
         matching.ensure_table(db)
+        resumes.ensure_table(db)
         db.execute("CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS record_history(
             record_id INTEGER NOT NULL, version INTEGER NOT NULL, replaced_at TEXT NOT NULL,
@@ -195,7 +198,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             return self.send_data(json.dumps(check_model(form,read_config)).encode())
         if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
-                or self.path not in ("/matching","/matching/suggest","/jobs","/jobs/parse","/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
+                or self.path not in ("/resumes","/resumes/rewrite","/matching","/matching/suggest","/jobs","/jobs/parse","/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
         try:
             length = int(self.headers.get("Content-Length","0"))
@@ -204,13 +207,23 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data,dict):
                 raise ValueError
-            if self.path in ("/ai","/jobs/parse","/matching/suggest"):
+            if self.path == "/resumes":
+                return self.resume_request(data)
+            if self.path in ("/ai","/jobs/parse","/matching/suggest","/resumes/rewrite"):
+                rewrite = None
                 evidence = None
                 job_text = None
                 if self.headers.get("X-Library") != locations.version:
                     return self.send_data(json.dumps({"error":"资料库已切换，请刷新。"}).encode())
                 streaming = False
                 try:
+                    if self.path == "/resumes/rewrite":
+                        with locations.lock:
+                            if self.headers.get("X-Library") != locations.version or not locations.available():
+                                return self.send_error(409)
+                            with closing(open_db(DB)) as db, db:
+                                rewrite = resumes.rewrite_context(db,data)
+                        data = {"revision":data["revision"]}
                     if self.path == "/matching/suggest":
                         if not data.get("revision"):
                             return self.send_error(400)
@@ -247,9 +260,10 @@ class Handler(BaseHTTPRequestHandler):
                     def event(obj):
                         self.wfile.write((json.dumps(obj)+"\n").encode())
                         self.wfile.flush()
-                    result = generate(data,lambda stage:event({"stage":stage}),job_text=job_text,evidence=evidence)
-                except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError):
-                    result = {"error":("无法核对证据。请刷新资料或手动选择经历。" if self.path == "/matching/suggest" else
+                    result = generate(data,lambda stage:event({"stage":stage}),job_text=job_text,evidence=evidence,rewrite=rewrite)
+                except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError, StopIteration):
+                    result = {"error":("原文已变化或建议未通过校验，请核对来源或手动编辑。" if self.path == "/resumes/rewrite" else
+                                       "无法核对证据。请刷新资料或手动选择经历。" if self.path == "/matching/suggest" else
                                        "未能核对招聘原句或分类，请手动填写或重试。" if job_text is not None
                                        else "请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。")}
                 except (OSError,http.client.HTTPException) as exc:
@@ -291,6 +305,47 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_data(json.dumps({"error":storage_message(exc)}).encode(),status=503)
         except (ValueError, AttributeError, KeyError, TypeError):
             return self.send_error(400)
+
+    def resume_request(self,data):
+        action=data["action"]
+        with locations.lock:
+            if self.headers.get("X-Library") != locations.version:
+                return self.send_data(json.dumps({"error":"资料库已切换，请刷新页面。"}).encode(),status=409)
+            if not locations.available():
+                raise StorageError("资料库不可用，请重新连接磁盘。")
+            with closing(open_db(DB)) as db, db:
+                resumes.ensure_table(db)
+                status=200
+                if action=="load":
+                    result=resumes.load(db,data.get("job"))
+                    result["folder"]=str(locations.export or "")
+                elif action=="preview":
+                    result={"html":resume_pdf.render(resumes.clean(data["draft"]))}
+                elif action=="history":
+                    result=resumes.version(db,data)
+                elif action=="impact":
+                    result=resumes.impact(db,data["record"])
+                elif action in ("draft","version"):
+                    status,result=resumes.save(db,data)
+                elif action=="export":
+                    document=resume_pdf.render(resumes.version(db,data))
+                    folder=locations.export
+                    if data.get("toFolder") is True and data.get("folder") != str(folder or ""):
+                        return self.send_data(json.dumps({"error":"导出目录已改变，请重新打开工作台核对。"}).encode(),status=409)
+                else:
+                    raise ValueError
+        if action!="export":
+            return self.send_data(json.dumps(result).encode(),status=status)
+        # Chromium can take seconds. Do not hold the library lock during rendering.
+        content=resume_pdf.make(document)
+        with locations.lock:
+            if self.headers.get("X-Library")!=locations.version or folder!=locations.export:
+                raise StorageError("导出位置已变化，请核对后重试。")
+            if data.get("toFolder") is True:
+                stem=f"简历-{data['job']}-V{data['number']}"
+                name=resume_pdf.write(folder,stem,content)
+                return self.send_data(json.dumps({"name":name}).encode())
+        return self.send_data(content,"application/pdf")
 
     def write_local(self,data):
         if self.path == "/profile":

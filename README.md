@@ -40,3 +40,9 @@ Windows 可以用 `python start.py` 启动。浏览器会打开 [本机页面](h
 ## 开发工具
 
 协作配置来自 [Trellis](https://github.com/mindfold-ai/Trellis) 0.6.17。来源、修改和上游许可见 [开发工具说明](.trellis/NOTICE.md)。普通使用无需安装 Codex 或 Trellis。
+
+## 制作岗位简历
+
+先保存岗位和含本人贡献的经历。在「简历素材」点「制作岗位简历」，选岗位、补选经历、修改并核对内容。也可以先在人岗匹配中关联证据，从预览进入。保存草稿后可下次继续，另存版本后可回看和导出。全程可关闭 AI。
+
+直接下载 PDF 或保存到本地导出目录需要 Playwright 和 Chromium。可在项目 .venv 内执行 `python -m pip install -r tests/requirements.txt` 和 `python -m playwright install chromium`。启动解释器缺少 Playwright 时会尝试项目 .venv。Linux 请确保有中文字体及浏览器系统依赖。也可使用系统打印另存 PDF，选择 A4、关闭页眉页脚，按打印预览检查分页。
