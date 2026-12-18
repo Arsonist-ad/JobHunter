@@ -1,5 +1,6 @@
 """Run against an isolated library with fictional job descriptions only."""
 import os
+import json
 import sqlite3
 import sys
 import threading
@@ -136,7 +137,90 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     click("删除岗位")
     click("确认删除岗位")
     expect(page.locator(".jobRow")).to_have_count(3)
+    # No real model or external traffic. Even a shared profile must not reach the parser.
+    cfg = start.save_config(dict(enabled=True,provider="api",model="fixture",base="https://mock.invalid/v1",key="test-only"))
+    payload = dict(revision=cfg["revision"],description=jd,confirmed=True)
+    assert post(dict(payload,confirmed=False), "/jobs/parse").status == 400
+    assert post(dict(payload,shareProfile=True), "/jobs/parse").status == 400
+    assert post(dict(payload,revision="old"), "/jobs/parse").json().get("error")
+    page.reload()
+    click("岗位库")
+    page.get_by_text(title, exact=True).click()
+    click("编辑岗位")
+    with patch("model.http.client.HTTPSConnection") as transport:
+        conn = transport.return_value
+        response = conn.getresponse.return_value
+        response.status = 200
+        def answer(content):
+            response.read.return_value = json.dumps({"choices":[{"message":{"content":content}}]}).encode()
+        click("AI 解析岗位")
+        click("取消")
+        assert conn.request.call_count == 0
+        # Hold the model reply until the user has explicitly stopped waiting.
+        entered, release = threading.Event(), threading.Event()
+        def delayed():
+            entered.set()
+            release.wait(10)
+            return response
+        conn.getresponse.side_effect = delayed
+        answer(json.dumps({"items":[{"field":"preferred","quote":"熟悉 SQL 优先"}]}))
+        click("AI 解析岗位")
+        click("确认发送原文")
+        page.get_by_role("progressbar").wait_for()
+        assert entered.wait(5)
+        click("取消")
+        release.set()
+        conn.getresponse.side_effect = None
+        expect(page.get_by_role("alert")).to_contain_text("停止等待")
+        expect(field("招聘原文")).to_have_value(jd)
+        assert conn.request.call_count == 1
+        conn.getresponse.side_effect = TimeoutError("mock timeout")
+        click("AI 解析岗位")
+        click("确认发送原文")
+        expect(page.get_by_role("alert")).to_contain_text("未自动重发")
+        expect(field("招聘原文")).to_have_value(jd)
+        assert conn.request.call_count == 2
+        conn.getresponse.side_effect = None
+        conn.reset_mock()
+        answer("not json")
+        click("AI 解析岗位")
+        click("确认发送原文")
+        expect(page.get_by_role("alert")).to_contain_text("未能核对")
+        expect(field("招聘原文")).to_have_value(jd)
+        items = [dict(field="required", quote="每周至少到岗 3 天"),
+                 dict(field="preferred", quote="熟悉 SQL 优先")]
+        answer(json.dumps({"items":items}))
+        click("AI 解析岗位")
+        click("确认发送原文")
+        expect(page.get_by_text("勾选符合原文的要求")).to_be_visible()
+        assert conn.request.call_count == 2
+        body = json.loads(conn.request.call_args.args[2])
+        assert json.loads(body["messages"][1]["content"]) == {"description": jd}
+        expect(page.get_by_role("button",name="保存岗位")).to_be_disabled()
+        page.get_by_role("checkbox").last.check()
+        for width in (360,1280):
+            page.set_viewport_size({"width":width,"height":800})
+            page.get_by_text("勾选符合原文的要求").evaluate("el=>el.scrollIntoView({block:'start'})")
+            capture(f"parse-{width}")
+        click("加入已选 · 1")
+        expect(field("加分项")).to_have_value("熟悉 SQL")
+        field("招聘原文").fill("已替换")
+        expect(page.get_by_role("button",name="保存岗位")).to_be_disabled()
+        expect(page.get_by_role("button",name="已复核当前原文")).to_be_disabled()
+        field("招聘原文").fill(jd+"欢迎申请。")
+        click("已复核当前原文")
+        field("招聘原文").fill(jd)
+        click("已复核当前原文")
+        click("保存岗位")
+        page.locator("dialog").wait_for(state="detached")
+        page.reload()
+        click("岗位库")
+        page.get_by_text(title, exact=True).click()
+        expect(page.locator(".jobEvidence")).to_contain_text("熟悉 SQL 优先")
+        page.keyboard.press("Escape")
+        assert conn.request.call_count == 2
     before = jobs()
+    assert before[0]["extracted"] == items[1:]
     assert before[0]["description"] == jd and before[0]["preferred"] == "熟悉 SQL"
     target = Path(tmp)/"迁移"
     target.mkdir()
