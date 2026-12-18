@@ -1,5 +1,6 @@
 """Three fictional jobs and an isolated database. No model requests leave this process."""
 import json
+import http.client
 import os
 import sys
 import threading
@@ -34,10 +35,21 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     errors = []
     p.on("pageerror",lambda e:errors.append(str(e)))
     headers = {"X-Library":start.locations.version,"Origin":start.ORIGIN}
-    def post(path,data):
-        return p.request.post(start.ORIGIN+path,data=data,headers=headers)
+    # Keep fixture setup and independent readbacks off the browser driver's channel.
+    def api(method,path,data=None):
+        with closing(http.client.HTTPConnection(start.HOST,start.PORT,timeout=8)) as client:
+            client.request(method,path,body=json.dumps(data).encode() if data is not None else None,
+                           headers={**headers,"Content-Type":"application/json"})
+            response=client.getresponse()
+            return response.status,json.loads(response.read())
+    def post(path,data,status=200):
+        code,body=api("POST",path,data)
+        assert code==status,(path,code)
+        return body
     def state():
-        return p.request.get(start.ORIGIN+"/matching").json()
+        code,body=api("GET","/matching")
+        assert code==200
+        return body
     def click(label):
         p.get_by_role("button",name=label,exact=True).first.click()
     def field(label):
@@ -54,8 +66,8 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
 
     mine="访谈 6 名同学，绘制报名页原型。"
     record=dict(title="校园读书会",kind="活动",date="2026-10-01",body="组织报名",mine=mine,team="共收到 80 份报名表")
-    assert post("/records",record).ok
-    assert post("/records",dict(record,title="校刊编辑",mine="整理校刊稿件，校对活动报道。")).ok
+    post("/records",record)
+    post("/records",dict(record,title="校刊编辑",mine="整理校刊稿件，校对活动报道。"))
     duty="负责用户访谈与原型设计"
     for job in [
         dict(title="社群运营",kind="校招",required="面向 2027 届毕业生",preferred="有活动运营经历者优先"),
@@ -63,7 +75,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         dict(title="产品实习生",kind="日常实习",description=duty+"。熟悉 SQL 优先。",
              extracted=[dict(field="duties",quote=duty)],required="每周至少到岗 3 天",
              preferred="熟悉 SQL 优先",notes="私人备注")]:
-        assert post("/jobs",job).ok
+        post("/jobs",job)
     p.goto(start.ORIGIN)
     click("跳过")
     click("岗位库")
@@ -105,7 +117,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     check("已满足列出的硬性条件")
     switch(3)
     check("仍待确认")
-    assert post("/matching",dict(version=0,action="fact",key="days",value=5)).status==409
+    post("/matching",dict(version=0,action="fact",key="days",value=5),status=409)
     assert state()["facts"]["days"]==3
     start.save_config(dict(enabled=True,provider="api",model="fixture",base="https://mock.invalid/v1",key="test-only"))
     p.reload()
@@ -127,7 +139,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         request=dict(confirmed=True,revision=start.read_config()["revision"],version=snapshot["version"],
                      job=3,jobVersion=1,key=snapshot["jobs"][0]["requirements"][0]["key"],selection=[[1,1]])
         for extra in (dict(confirmed=False), dict(selection=[[1,1],[2,1]]), dict(shareProfile=True), dict(version=-1)):
-            assert post("/matching/suggest",dict(request,**extra)).json().get("error")
+            assert post("/matching/suggest",dict(request,**extra)).get("error")
         assert not conn.request.called
         click("AI 找证据")
         click("确认发送并查找")
@@ -140,12 +152,12 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     destination.mkdir()
     before=state()
     with patch.object(storage,"choose_folder",return_value=str(destination)):
-        token=post("/storage/select",dict(kind="database")).json()["token"]
-        assert post("/storage/apply",dict(confirmed=True,token=token)).ok
+        token=post("/storage/select",dict(kind="database"))["token"]
+        post("/storage/apply",dict(confirmed=True,token=token))
     assert state()==before
-    assert post("/matching",dict(version=before["version"],action="fact",key="days",value=1)).status==409
+    post("/matching",dict(version=before["version"],action="fact",key="days",value=1),status=409)
     headers["X-Library"]=start.locations.version
-    assert post("/records",dict(record,id=1,version=1,mine="新版本")).ok
+    post("/records",dict(record,id=1,version=1,mine="新版本"))
     p.reload()
     click("岗位库")
     click("人岗匹配")
