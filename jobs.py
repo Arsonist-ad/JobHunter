@@ -1,5 +1,6 @@
 """Manual job listings in the active local library."""
 import json
+from job_parser import validate_items
 from datetime import datetime, timezone
 
 LIMITS = {"title": 120, "company": 120, "location": 120, "source": 2000,
@@ -42,6 +43,7 @@ def save(db, data):
         job[key] = value if key == "description" else value.strip()
     if not job["title"] or data.get("kind", "未知") not in KINDS or type(data.get("favorite", False)) is not bool:
         raise ValueError
+    job["extracted"] = validate_items(data.get("extracted", []), job["description"])
     identity = ("company", "title")
     if (job["company"] and data.get("allowDuplicate") is not True
             and any(job[k] != previous.get(k) for k in identity)):

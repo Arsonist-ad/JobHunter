@@ -546,7 +546,7 @@ function App(){
  <fieldset className="modelbar" disabled={changing}><Controls config={config} update={update} open={()=>show(true)}/>
  <button className="send" aria-label="发送" disabled={!input.trim()} onClick={()=>send()}><ArrowUp/></button></fieldset></div></>}</section>
  {config.enabled&&<div className="meter"><small>本页已请求 {usage.calls} 次{usage.reports>0&&'（其中 '+usage.reports+' 次报告共 '+usage.tokens+' tokens）'}</small></div>}</>}
- {page===3?<Jobs Modal={Modal} headers={localHeaders} tell={tell}/>:<>
+ {page===3?<Jobs Modal={Modal} headers={localHeaders} tell={tell} ai={{config,headers:localHeaders,receive,Progress}}/>:<>
  <div className="line heading"><h2>{page===0?(rows.length?'最近记录':'示例经历'):page===1?'全部经历 · '+rows.length:'选择个人贡献'}</h2>
  {!page&&rows.length>0?<button onClick={()=>nav(1)}>查看全部<ArrowRight size={17}/></button>:!page?<small>点击示例，试着改写</small>:<button onClick={()=>start('')}><Plus size={18}/>新增经历</button>}</div>
  {page===1&&<div className="line filter"><Search/><input placeholder="搜索经历或关键词" value={q} onChange={e=>search(e.target.value)}/><select aria-label="筛选类别" value={filter} onChange={e=>pick(e.target.value)}>{['全部',...kinds].map(k=><option key={k}>{k}</option>)}</select></div>}

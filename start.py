@@ -184,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             return self.send_data(json.dumps(check_model(form,read_config)).encode())
         if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
-                or self.path not in ("/jobs","/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
+                or self.path not in ("/jobs","/jobs/parse","/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
         try:
             length = int(self.headers.get("Content-Length","0"))
@@ -193,11 +193,18 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data,dict):
                 raise ValueError
-            if self.path == "/ai":
+            if self.path in ("/ai","/jobs/parse"):
+                job_text = None
                 if self.headers.get("X-Library") != locations.version:
                     return self.send_data(json.dumps({"error":"资料库已切换，请刷新。"}).encode())
                 streaming = False
                 try:
+                    if self.path == "/jobs/parse":
+                        if set(data) != {"revision","description","confirmed"} or data["confirmed"] is not True:
+                            return self.send_error(400)
+                        job_text = data["description"]
+                        if not data["revision"] or not isinstance(job_text,str) or not job_text.strip() or len(job_text)>40000:
+                            return self.send_error(400)
                     share = data.pop("shareProfile",False)
                     data.pop("profile",None)
                     if data.get("revision"):
@@ -219,9 +226,10 @@ class Handler(BaseHTTPRequestHandler):
                     def event(obj):
                         self.wfile.write((json.dumps(obj)+"\n").encode())
                         self.wfile.flush()
-                    result = generate(data,lambda stage:event({"stage":stage}))
+                    result = generate(data,lambda stage:event({"stage":stage}),job_text=job_text)
                 except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError):
-                    result = {"error":"请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。"}
+                    result = {"error":("未能核对招聘原句或分类，请手动填写或重试。" if job_text is not None
+                                       else "请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。")}
                 except (OSError,http.client.HTTPException) as exc:
                     result = {"error":diagnosis(exc,"response")[1]+" 请求可能已计费，未自动重发。"}
                 if not streaming:
