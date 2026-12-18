@@ -41,3 +41,7 @@ Trellis 的 `.agents/skills` 服务于开发者。求职能力属于产品代码
 ## 人岗匹配的候选证据
 
 仅在本人点击确认后请求 /matching/suggest。传入配置版本、匹配版本、岗位 ID 与版本、要求键和有序经历 ID/版本对。服务端重新校验并生成模型输入 requirement 和 contributions，不带标题、资料、团队成果、其他经历和备注。最多 30 条、16000 字。仅接受 indices 非负整数数组并校验边界。例「访谈同学」可以支持用户访谈，制作报名页不能证明主持活动。空结果或失败允许手动关联，模型不能直接写入匹配结论。测试见 tests/test_matching.py 与 tests/matching_smoke.py。
+
+## 简历单段改写
+
+/resumes/rewrite 逐次确认，服务端核对模型配置版本、岗位、经历和可选要求的关联。只从库中提取 contribution 和 requirement，拒绝客户端追加字段。结果仅接受 text，拦截新增阿拉伯数字，仍需人工核对事实。取消或失败不替换正文，采用后重新确认，不修改来源。

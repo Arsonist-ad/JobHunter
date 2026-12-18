@@ -138,7 +138,8 @@ export default function Match({initial,back,ai,Modal}){
    {popup&&<Modal close={()=>open(null)}>
      {popup==='preview'?<div className="matchPop"><h2>简历素材</h2><p>{job.title} · 只使用已关联的个人贡献</p>
        {!proof.length&&<p>还没有关联证据。在对照资料中选择经历，再为要求关联一条证据。</p>}
-       {proof.map(r=><blockquote key={r.id}><b>{r.title}</b><br/>{r.mine}</blockquote>)}</div>:
+       {proof.map(r=><blockquote key={r.id}><b>{r.title}</b><br/>{r.mine}</blockquote>)}
+       <button className="primary" onClick={()=>{open(null);ai.openResume(job.id)}}>制作岗位简历</button></div>:
        <Suggest ai={ai} req={popup} job={job} selected={selected} version={state.version}
          link={id=>answer(popup,id)} close={()=>open(null)}/>}
    </Modal>}

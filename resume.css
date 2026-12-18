@@ -1,0 +1,42 @@
+.cvStudio{width:min(1400px,98vw);height:96dvh;max-height:96dvh;padding:0 22px 24px;overflow:auto;scrollbar-gutter:stable}
+.cvStudio>p{padding:10px;margin:6px 0;background:#eee9fa;border-radius:12px;overflow-wrap:anywhere}
+.cvBar,.cvBar h2,.cvCheck,.cvTabs{display:flex;align-items:center;gap:7px}
+.cvBar{position:sticky;top:0;background:var(--bg);padding:16px 0;z-index:1;flex-wrap:wrap;border-bottom:1px solid #e5dfed}
+.cvBar h2{margin-right:auto;font-size:19px}
+.cvBar button,.cvCard button{font-size:14px;padding:9px 12px}
+.cvBar button:not(.primary),.cvCard button{color:var(--p)}
+.cvGrid{display:grid;grid-template-columns:minmax(360px, .86fr) minmax(0,1.34fr);gap:20px;padding-top:18px;align-items:start}
+.cvEdit,.cvCanvas{min-width:0;border-radius:20px;padding:20px;background:white;overflow-wrap:anywhere}
+.cvEdit,.cvEdit label:not(.cvCheck),.cvPopup label{grid-template-columns:minmax(0,1fr)}
+.cvEdit input:not([type=checkbox]),.cvEdit textarea,.cvEdit select,.cvPopup select{border-radius:12px;width:100%;padding:11px;background:#f2eff9;font-size:15px;line-height:1.5}
+.cvEdit textarea{min-height:96px;resize:vertical;font-family:inherit;color:inherit}
+.cvEdit label,.cvEdit small{font-size:14px}
+.cvEdit h3{margin:0;font-size:17px}
+.cvTabs{border-radius:14px;padding:4px;background:#f4f1fa;gap:2px}
+.cvTabs button{flex:1;padding:9px 2px;font-size:14px;border-radius:11px}
+.cvTabs button[aria-pressed=true]{background:white;color:var(--p);box-shadow:0 2px 6px #23134612;font-weight:bold}
+.cvCard{border-radius:16px;border:1px solid #e3dfeb;padding:14px;display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
+.cvCard.in{background:#faf8ff;border-color:#c7b8ec}
+.cvCheck{cursor:pointer;font-weight:600}
+.cvCheck input[type=checkbox]{flex-shrink:0;margin:0 4px 0 0}
+.cvCard summary{font-size:14px;color:var(--p);cursor:pointer}
+.cvCard blockquote,.cvPopup blockquote{margin:10px 0;border-left:3px solid #c3b5ec;background:#f3f0fa;padding:12px;white-space:pre-wrap}
+.cvWarn{background:#fff3db;color:#805112;border-radius:12px;padding:10px;font-size:14px}
+.cvPopup{padding-top:6px;overflow-wrap:anywhere;white-space:pre-wrap}
+.cvCanvas{background:#ebe9f4;position:sticky;top:85px;max-height:calc(96dvh - 105px);overflow:auto}
+.cvCanvas>.line{margin-bottom:14px}
+.cvSheet{width:100%;max-width:794px;overflow:hidden;box-shadow:0 3px 13px #322f4514;margin:auto;background:white}
+.cvSheet iframe{display:block;border:0;width:794px;height:1123px;max-width:none;transform-origin:top left}
+.cvEdit .line,.cvPopup .line{flex-wrap:wrap}
+@media(max-width:960px){
+ .cvGrid{grid-template-columns:minmax(0,1fr);gap:14px}
+ .cvCanvas{position:static;max-height:none;padding:12px}
+ .cvStudio{padding:0 10px 14px}
+ .cvBar{gap:2px;padding:8px 0}
+ .cvBar h2{font-size:16px}
+ .cvBar button{padding:8px;font-size:13px}
+ .cvBar small{display:none}
+ .cvBar button:last-child{order:-1}
+ .cvEdit{padding:12px}
+ .cvEdit input,.cvEdit textarea,.cvEdit select{scroll-margin-top:130px}
+}
