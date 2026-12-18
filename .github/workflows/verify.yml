@@ -43,5 +43,6 @@ jobs:
       - if: runner.os == 'Windows'
         run: python -m playwright install chromium
       - run: python tests/smoke.py
+      - run: python tests/jobs_smoke.py
       - name: Check desktop and mobile previews with fictional data
         run: python tests/preview.py

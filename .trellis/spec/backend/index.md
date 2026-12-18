@@ -28,3 +28,10 @@ tests/smoke.py 核对版本、密钥隔离、迁移前后历史、旧标签页�
 
 ### 易错点
 错误做法是让模型配置跟随 DB.with_name 移动，或断盘后调用可建库的 sqlite3.connect。正确做法是使用 locations.config 和 open_db，仅初始化新库时允许创建。
+
+## 本地岗位库
+
+- GET /jobs 按新增顺序倒序返回岗位。POST /jobs 复用 Host、Origin、JSON、请求体限制和 X-Library，返回保存后的单条记录。所有操作限于当前资料库，不抓取来源，不调用模型。
+- 仅 title 必填。kind 默认「未知」。description 保留招聘原文，duties、required、preferred 是本人补充的多行文本，notes 仅供本人整理。来源 source 作为纯文本。字段上限见 jobs.py。
+- 新增不传 id，编辑和删除带整数 id、version。删除须显式 delete=true。版本不匹配或记录已删除返回 409，不自动覆盖。同公司同名写入返回 409 和 duplicate=true，用户确认后可带 allowDuplicate=true 重试。
+- jobs 表随 SQLite 备份。兼容旧库缺表，恢复后首次访问补建。经历 JSON 导出不包含岗位。使用 tests/jobs_smoke.py 检查升级、回改、重名、失效窗口、迁移与窄屏布局。

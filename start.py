@@ -14,6 +14,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from contextlib import closing
+import jobs
 from storage import Locations, StorageError, storage_message, open_db
 
 DIST = Path(__file__).resolve().parent / "dist"
@@ -35,6 +36,7 @@ def init_db():
     existing = DB.exists()
     DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(open_db(DB) if existing else sqlite3.connect(DB)) as db, db:
+        jobs.ensure_table(db)
         db.execute("CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS record_history(
             record_id INTEGER NOT NULL, version INTEGER NOT NULL, replaced_at TEXT NOT NULL,
@@ -133,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
     def get_resource(self):
         if self.headers.get("Host") != f"{HOST}:{PORT}":
             return self.send_error(403)
-        if (self.path.startswith("/records") or self.path=="/profile") and not locations.available():
+        if (self.path.startswith("/records") or self.path in ("/profile","/jobs")) and not locations.available():
             return self.send_error(503)
         if self.path == "/profile":
             return self.send_data(json.dumps(read_profile()).encode())
@@ -150,6 +152,11 @@ class Handler(BaseHTTPRequestHandler):
                 rows=db.execute("SELECT version,replaced_at,payload FROM record_history WHERE record_id=? ORDER BY version DESC",
                                 (int(self.path.split('/')[2]),))
                 return self.send_data(json.dumps([dict(json.loads(p),version=v,replacedAt=t) for v,t,p in rows]).encode())
+        if self.path == "/jobs":
+            with closing(open_db(DB)) as db, db:
+                jobs.ensure_table(db)  # A recovered library may predate jobs.
+                rows = jobs.listings(db)
+            return self.send_data(json.dumps(rows).encode())
         if self.path == "/records":
             with closing(open_db(DB)) as db:
                 rows = db.execute("SELECT id, payload FROM records ORDER BY id DESC")
@@ -177,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             return self.send_data(json.dumps(check_model(form,read_config)).encode())
         if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
-                or self.path not in ("/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
+                or self.path not in ("/jobs","/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
         try:
             length = int(self.headers.get("Content-Length","0"))
@@ -238,6 +245,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data(json.dumps(result).encode())
                 if not locations.available():
                     raise StorageError("资料库不可用，请重新连接磁盘并刷新页面。")
+                if self.path == "/jobs":
+                    with closing(open_db(DB)) as db, db:
+                        status, result = jobs.save(db, data)
+                    return self.send_data(json.dumps(result).encode(), status=status)
                 if self.path == "/storage/export":
                     return self.send_data(json.dumps(locations.export_records()).encode())
                 if self.path not in ("/records","/profile","/config"):
