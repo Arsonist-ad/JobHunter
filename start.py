@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from contextlib import closing
 import jobs
+import matching
 from storage import Locations, StorageError, storage_message, open_db
 
 DIST = Path(__file__).resolve().parent / "dist"
@@ -37,6 +38,7 @@ def init_db():
     DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(open_db(DB) if existing else sqlite3.connect(DB)) as db, db:
         jobs.ensure_table(db)
+        matching.ensure_table(db)
         db.execute("CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS record_history(
             record_id INTEGER NOT NULL, version INTEGER NOT NULL, replaced_at TEXT NOT NULL,
@@ -135,7 +137,7 @@ class Handler(BaseHTTPRequestHandler):
     def get_resource(self):
         if self.headers.get("Host") != f"{HOST}:{PORT}":
             return self.send_error(403)
-        if (self.path.startswith("/records") or self.path in ("/profile","/jobs")) and not locations.available():
+        if (self.path.startswith("/records") or self.path in ("/profile","/jobs","/matching")) and not locations.available():
             return self.send_error(503)
         if self.path == "/profile":
             return self.send_data(json.dumps(read_profile()).encode())
@@ -152,6 +154,14 @@ class Handler(BaseHTTPRequestHandler):
                 rows=db.execute("SELECT version,replaced_at,payload FROM record_history WHERE record_id=? ORDER BY version DESC",
                                 (int(self.path.split('/')[2]),))
                 return self.send_data(json.dumps([dict(json.loads(p),version=v,replacedAt=t) for v,t,p in rows]).encode())
+        if self.path == "/matching":
+            with closing(open_db(DB)) as db, db:
+                jobs.ensure_table(db)
+                result = matching.snapshot(db)
+                result["jobs"] = [dict(id=j["id"],title=j["title"],company=j["company"],kind=j["kind"],
+                                       version=j["version"],requirements=matching.requirements(j))
+                                  for j in jobs.listings(db)]
+            return self.send_data(json.dumps(result).encode())
         if self.path == "/jobs":
             with closing(open_db(DB)) as db, db:
                 jobs.ensure_table(db)  # A recovered library may predate jobs.
@@ -169,6 +179,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_data(path.read_bytes(), mime[path.suffix])
 
     def do_POST(self):
+        global DB
         if self.path == "/model/check":
             if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
                     or self.headers.get("Content-Type") != "application/json"):
@@ -184,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             return self.send_data(json.dumps(check_model(form,read_config)).encode())
         if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
-                or self.path not in ("/jobs","/jobs/parse","/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
+                or self.path not in ("/matching","/matching/suggest","/jobs","/jobs/parse","/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
         try:
             length = int(self.headers.get("Content-Length","0"))
@@ -193,12 +204,22 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data,dict):
                 raise ValueError
-            if self.path in ("/ai","/jobs/parse"):
+            if self.path in ("/ai","/jobs/parse","/matching/suggest"):
+                evidence = None
                 job_text = None
                 if self.headers.get("X-Library") != locations.version:
                     return self.send_data(json.dumps({"error":"资料库已切换，请刷新。"}).encode())
                 streaming = False
                 try:
+                    if self.path == "/matching/suggest":
+                        if not data.get("revision"):
+                            return self.send_error(400)
+                        with locations.lock:
+                            if self.headers.get("X-Library") != locations.version or not locations.available():
+                                return self.send_error(409)
+                            with closing(open_db(DB)) as db, db:
+                                evidence = matching.evidence_context(db,data)
+                        data = {"revision":data["revision"]}
                     if self.path == "/jobs/parse":
                         if set(data) != {"revision","description","confirmed"} or data["confirmed"] is not True:
                             return self.send_error(400)
@@ -226,9 +247,10 @@ class Handler(BaseHTTPRequestHandler):
                     def event(obj):
                         self.wfile.write((json.dumps(obj)+"\n").encode())
                         self.wfile.flush()
-                    result = generate(data,lambda stage:event({"stage":stage}),job_text=job_text)
+                    result = generate(data,lambda stage:event({"stage":stage}),job_text=job_text,evidence=evidence)
                 except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError):
-                    result = {"error":("未能核对招聘原句或分类，请手动填写或重试。" if job_text is not None
+                    result = {"error":("无法核对证据。请刷新资料或手动选择经历。" if self.path == "/matching/suggest" else
+                                       "未能核对招聘原句或分类，请手动填写或重试。" if job_text is not None
                                        else "请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。")}
                 except (OSError,http.client.HTTPException) as exc:
                     result = {"error":diagnosis(exc,"response")[1]+" 请求可能已计费，未自动重发。"}
@@ -247,12 +269,15 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Library") != locations.version:
                     return self.send_data(json.dumps({"error":"资料库已切换，请刷新页面。"}).encode(),status=409)
                 if self.path == "/storage/apply" and data.get("confirmed") is True:
-                    global DB
                     result=locations.apply(data["token"])
                     DB=locations.db
                     return self.send_data(json.dumps(result).encode())
                 if not locations.available():
                     raise StorageError("资料库不可用，请重新连接磁盘并刷新页面。")
+                if self.path == "/matching":
+                    with closing(open_db(DB)) as db, db:
+                        status, result = matching.save(db, data)
+                    return self.send_data(json.dumps(result).encode(),status=status)
                 if self.path == "/jobs":
                     with closing(open_db(DB)) as db, db:
                         status, result = jobs.save(db, data)

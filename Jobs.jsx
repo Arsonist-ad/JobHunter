@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react'
 import {BriefcaseBusiness,Star,Search,Plus,PenLine,Trash2,MapPin,ChevronRight} from 'lucide-react'
 import './jobs.css'
+import Match from './Match'
 import JobParser,{Evidence} from './JobParser'
 
 const types=['未知','日常实习','暑期实习','校招','社招','其他']
@@ -42,6 +43,7 @@ function JobForm({draft,setDraft,save,busy,error,duplicate,ai,locked,lock,parser
 }
 
 export default function Jobs({Modal,headers,tell,ai}){
+ const [target,match]=useState(null)
  const [locked,lock]=useState(false),[parserKey,resetParser]=useState(0)
  const [rows,list]=useState(null),[q,search]=useState(''),[kind,filter]=useState(''),[stars,onlyStars]=useState(false)
  const [selected,select]=useState(null),[draft,edit]=useState(null),[removing,remove]=useState(false)
@@ -89,10 +91,13 @@ export default function Jobs({Modal,headers,tell,ai}){
    }catch{fail('未能确认保存结果，请检查本地服务。输入仍在，请先核对是否已保存。')}
    finally{wait(false)}
  }
+ if(target)return <Match initial={target} ai={ai} Modal={Modal} back={()=>{match(null);load()}}/>
  const modal=draft||active
  return <section className="jobs">
    <div className="line heading"><h2>全部岗位 · {rows?.length??'…'}</h2>
-     <button className="primary" disabled={!rows||busy} onClick={()=>update(initial)}><Plus size={18}/>新增岗位</button></div>
+     <div className="line jobActions">
+       {!!rows?.length&&<button disabled={busy} onClick={()=>match(matches[0]?.id||rows[0].id)}>人岗匹配</button>}
+     <button className="primary" disabled={!rows||busy} onClick={()=>update(initial)}><Plus size={18}/>新增岗位</button></div></div>
    {error&&!modal&&<p role="alert">{error}</p>}
    {rows?.length>0&&<>
      <div className="jobFilters">
@@ -123,6 +128,7 @@ export default function Jobs({Modal,headers,tell,ai}){
        <p>{active.company||'公司未填'} {active.location&&<><MapPin size={15}/>{active.location}</>}</p>
        <small>录入于 {day(active.created)} · 更新于 {day(active.updated)}</small>
        <h3>招聘原文</h3><div className="jobText">{active.description||'暂未添加招聘原文'}</div>
+       <button className="primary" onClick={()=>{select(null);match(active.id)}}>人岗匹配</button>
        <Evidence job={active}/>
        {active.source&&<p>来源 · {active.source}</p>}
        {sections.map(([k,label])=>active[k]&&<div key={k}><h3>{label} <small>本人补充</small></h3><div className="jobText">{active[k]}</div></div>)}

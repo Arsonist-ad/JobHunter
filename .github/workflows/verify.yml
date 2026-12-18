@@ -45,5 +45,7 @@ jobs:
       - run: python tests/smoke.py
       - run: python tests/test_job_parser.py
       - run: python tests/jobs_smoke.py
+      - run: python tests/test_matching.py
+      - run: python tests/matching_smoke.py
       - name: Check desktop and mobile previews with fictional data
         run: python tests/preview.py

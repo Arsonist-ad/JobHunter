@@ -54,6 +54,8 @@ def verify(db):
     tables = TABLES.copy()
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'").fetchone():
         tables["jobs"] = {"id", "payload"}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='matching'").fetchone():
+        tables["matching"] = {"id","payload"}
     for table,columns in tables.items():
         if not columns.issubset(row[1] for row in db.execute(f"PRAGMA table_info({table})")):
             raise StorageError("资料库结构不兼容，未切换位置。")
