@@ -145,7 +145,10 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert post({"token":choice["token"],"confirmed":True}, "/storage/apply").ok
     assert post({"title":"过期窗口"}).status == 409
     start.init_db()
-    assert start.DB.parent == target and jobs() == before
+    # Windows runners may expose TEMP through a short (8.3) path.
+    # The folder picker resolves the path before migration. Compare file identity.
+    assert start.DB.samefile(target / "records.db"), "wrong migration destination"
+    assert jobs() == before, "job data changed during migration"
     assert page.request.get(start.ORIGIN+"/records").json()[0]["title"] == "旧经历"
     assert not errors, errors
     browser.close()
