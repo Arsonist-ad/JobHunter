@@ -245,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
                         cfg=read_config()
                         if cfg.get("revision") != data["revision"]:
                             return self.send_data(json.dumps({"error":"配置已变更，请刷新页面。"}).encode())
-                        data={**{k:data[k] for k in ("kind","turns","finish","facts","previous") if k in data},**cfg}
+                        data={**{k:data[k] for k in ("kind","turns","finish","facts","previous","survey") if k in data},**cfg}
                     elif data.get("provider")=="codex":
                         return self.send_error(403)
                     if share is True:
@@ -264,7 +264,8 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError, StopIteration):
                     result = {"error":("原文已变化或建议未通过校验，请核对来源或手动编辑。" if self.path == "/resumes/rewrite" else
                                        "无法核对证据。请刷新资料或手动选择经历。" if self.path == "/matching/suggest" else
-                                       "未能核对招聘原句或分类，请手动填写或重试。" if job_text is not None
+                                       "未能核对招聘原句或分类，请手动填写或重试。" if job_text is not None else
+                                       "模型未返回有效问卷，请核对服务配置或切换模型。" if data.get("survey") is True
                                        else "请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。")}
                 except (OSError,http.client.HTTPException) as exc:
                     result = {"error":diagnosis(exc,"response")[1]+" 请求可能已计费，未自动重发。"}
