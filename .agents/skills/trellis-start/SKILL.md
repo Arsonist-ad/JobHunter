@@ -11,7 +11,7 @@ Initialize a Trellis-managed development session. This platform has no session-s
 
 ## JobHunter 开工入口
 
-按 [开工助手](../../../docs/start-here.md) 处理接入、开发和体验。当前会话首次开工、换任务或设备时由 Agent 先运行 scripts/preflight.py --sync，核对分支与 PR 后再按需 --prepare。闲聊不运行安装。不要向用户索取技术命令。每个 PR 必须单独交维护者审核。
+按 [开工助手](../../../docs/start-here.md) 处理接入、开发和体验。当前会话首次开工、换任务或设备时由 Agent 先运行 scripts/preflight.py --sync，核对分支与 PR 后再按需 --prepare。按 [团队反馈](../../../docs/reviews.md) 核对本人及相关 PR 的评论、正式审核、未解决讨论和最新检查，查不到明确说明。闲聊不运行安装。不要向用户索取技术命令。每个 PR 必须单独交维护者审核。
 
 ## Step 1: Current state
 Identity, git status, current task, active tasks, journal location.

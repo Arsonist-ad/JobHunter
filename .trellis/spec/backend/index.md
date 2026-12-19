@@ -28,3 +28,18 @@ tests/smoke.py 核对版本、密钥隔离、迁移前后历史、旧标签页�
 
 ### 易错点
 错误做法是让模型配置跟随 DB.with_name 移动，或断盘后调用可建库的 sqlite3.connect。正确做法是使用 locations.config 和 open_db，仅初始化新库时允许创建。
+
+## 本地岗位库
+
+- GET /jobs 按新增顺序倒序返回岗位。POST /jobs 复用 Host、Origin、JSON、请求体限制和 X-Library，返回保存后的单条记录。所有操作限于当前资料库，不抓取来源，不调用模型。
+- 仅 title 必填。kind 默认「未知」。description 保留招聘原文，duties、required、preferred 是本人补充的多行文本，notes 仅供本人整理。来源 source 作为纯文本。字段上限见 jobs.py。
+- 新增不传 id，编辑和删除带整数 id、version。删除须显式 delete=true。版本不匹配或记录已删除返回 409，不自动覆盖。同公司同名写入返回 409 和 duplicate=true，用户确认后可带 allowDuplicate=true 重试。
+- jobs 表随 SQLite 备份。兼容旧库缺表，恢复后首次访问补建。经历 JSON 导出不包含岗位。使用 tests/jobs_smoke.py 检查升级、回改、重名、失效窗口、迁移与窄屏布局。
+
+## 本地人岗匹配
+
+GET /matching 返回当前资料库的岗位要求、个人贡献、选择、事实和核对记录。POST /matching 以 version 做乐观锁，action 为 fact、select 或 answer。三种操作均校验 X-Library，冲突返回 409。答案以岗位 ID、类型和文本的摘要区分。关联保存经历 ID 与版本，不复制个人内容。经历变更后不再使用失效证据。SQLite 迁移允许缺少 matching 表的旧库，存在时校验结构和行数。
+
+## 岗位简历
+
+/resumes 按资料库隔离。resumes 表按岗位和版本号区分草稿（0）及快照（正数）。在写事务内核对草稿修订号、岗位和素材版本、原话与标题，冲突不得覆盖。导出从已保存快照渲染，转义用户内容、禁止联网和脚本，目录写入独占创建。迁移兼容没有此表的旧库，并核对已有表。回归运行 tests/test_resumes.py 和 tests/resume_smoke.py。

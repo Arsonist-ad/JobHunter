@@ -2,6 +2,8 @@ import React,{useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {House,Layers,FileText,Plus,ArrowUp,ArrowRight,Settings,HardDrive,Search,GraduationCap,Trophy,BriefcaseBusiness,Users,FolderKanban,ChevronRight,X,Trash2,Copy,Check,Download,PenLine,Flower,CodeXml,CalendarDays} from 'lucide-react'
 import './style.css'
+import Jobs from './Jobs'
+import Resume,{confirmRemoval} from './Resume'
 import {prompts,classify,interview} from './interview'
 import {Survey,answeredTurns} from './Survey'
 import {tags,suggestions,related,combine} from './experience'
@@ -112,7 +114,7 @@ function Locations({paths,update,exportRows}){
      <b>默认导出位置</b><code>{paths.export||'浏览器下载'}</code>
      <div className="line actions"><button onClick={()=>select('export')}>选择导出文件夹</button>
        {paths.export&&<button onClick={()=>select('export',true)}>恢复浏览器下载</button>}</div>
-     <small>JSON 包含全部已保存经历，不含 AI 配置。请妥善保管。</small>
+     <small>此目录也可用于简历 PDF。JSON 仅包含已保存经历，不含简历与 AI 配置。请妥善保管。</small>
      <div className="line actions"><button onClick={()=>paths.export?action('export',{}):exportRows()}><Download size={18}/>导出经历 JSON</button>
        {paths.export&&<button onClick={exportRows}>使用浏览器下载</button>}</div>
     </>}
@@ -149,7 +151,7 @@ function Storage({config,count,exportRows}){
     {paths&&<>
      <b>本机数据文件夹</b>
      <div className="line"><code>{paths.folder}</code><button onClick={copy} aria-label="复制文件夹路径"><Copy size={17}/></button></div>
-     <b>经历库与基本资料</b><code>{paths.records}</code>
+     <b>经历、岗位、简历与基本资料</b><code>{paths.records}</code>
      <small>确认保存后，原话、个人分工、团队成果、润色稿和技能标签都在这里。未保存的问答和草稿会在刷新或关闭页面后丢失。</small>
      <b>AI 配置 · {paths.saved?'已保存到本机':config.enabled?'仅当前页面使用':'未保存'}</b>
      {paths.saved&&<code>{paths.config}</code>}
@@ -389,7 +391,8 @@ function App(){
    }).catch(()=>tell('基本资料读取失败，请刷新页面'))
  },[])
  const [rows,set]=useState([]),[page,go]=useState(0),[input,type]=useState(''),[draft,edit]=useState(null),[q,search]=useState(''),[filter,pick]=useState('全部'),[settings,show]=useState(false),[error,fail]=useState(''),[busy,wait]=useState(false),[selected,choose]=useState([]),[note,tell]=useState('')
- const names=['成长首页','经历库','简历素材']
+ const [resume,openResume]=useState(false)
+ const names=['成长首页','经历库','简历素材','岗位库']
  async function load(){
   try{const r=await fetch('/records');if(!r.ok)throw Error();set((await r.json()).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||'')));fail('')}
   catch{fail('无法读取本地档案，请检查服务并刷新。')}
@@ -495,7 +498,8 @@ function App(){
      showRecord(topic,all,{...record,skills:'',polished:''})
      return
    }
-   ask({kind:topic,turns:all,finish:true},result=>showRecord(topic,all,result))
+   const messages=all.map(({key,question,answer})=>({key,question,answer}))
+   ask({kind:topic,turns:messages,finish:true},result=>showRecord(topic,all,result))
  }
  function send(skip=false,finish=false){
    if(thinking||changing)return
@@ -516,9 +520,9 @@ function App(){
    cancel();setSheet(null);setAI(null);setTurns([]);type('');setTopic('')
  }
  async function save(del=false){
-   if(del&&!confirm('确定删除这条经历及所有历史版本吗？'))return
    wait(true)
    try{
+    if(del&&!await confirmRemoval(localHeaders,draft.id))return
     const r=await fetch('/records',{method:'POST',headers:localHeaders(),body:JSON.stringify({...draft,skills:tags(draft.skills).join('、'),delete:del})})
     if(r.status===409||r.status===404){
       await load()
@@ -552,7 +556,7 @@ function App(){
  }
  return <><aside><div className="brand"><span>A</span>成长手记</div>
  <button className="fab" onClick={()=>start('')}><Plus/>记录经历</button>
- <nav>{[House,Layers,FileText].map((Icon,i)=><button key={i} className={page===i?'on':''} onClick={()=>nav(i)}><Icon/>{names[i]}</button>)}</nav>
+ <nav>{[House,Layers,FileText,BriefcaseBusiness].map((Icon,i)=><button key={i} className={page===i?'on':''} onClick={()=>nav(i)}><Icon/>{names[i]}</button>)}</nav>
  <button className="bottom" disabled={thinking||changing} onClick={()=>show(true)}><Settings/>设置</button></aside>
  <main><header><strong>{names[page]}</strong><div className="profileActions">
  <button disabled={thinking||profile===undefined} onClick={()=>openProfile(true)}><GraduationCap size={18}/>基本资料</button>
@@ -589,13 +593,14 @@ function App(){
  <button className="send" aria-label="发送" disabled={!input.trim()} onClick={()=>send()}><ArrowUp/></button></fieldset></div></>}</section>
  </>}
  {config.enabled&&<div className="meter"><small>本页已请求 {usage.calls} 次{usage.reports>0&&'（其中 '+usage.reports+' 次报告共 '+usage.tokens+' tokens）'}</small></div>}</>}
- {!(page===0&&filling)&&<>
+ {page===3?<Jobs Modal={Modal} headers={localHeaders} tell={tell} ai={{config,headers:localHeaders,receive,Progress,graduation:profile?.graduation,openResume}}/>:!(page===0&&filling)&&<>
  <div className="line heading"><h2>{page===0?(rows.length?'最近记录':'示例经历'):page===1?'全部经历 · '+rows.length:'选择个人贡献'}</h2>
  {!page&&rows.length>0?<button onClick={()=>nav(1)}>查看全部<ArrowRight size={17}/></button>:!page?<small>点击示例，试着改写</small>:<button onClick={()=>start('')}><Plus size={18}/>新增经历</button>}</div>
  {page===1&&<div className="line filter"><Search/><input placeholder="搜索经历或关键词" value={q} onChange={e=>search(e.target.value)}/><select aria-label="筛选类别" value={filter} onChange={e=>pick(e.target.value)}>{['全部',...kinds].map(k=><option key={k}>{k}</option>)}</select></div>}
  {page===1&&bySkill.size>0&&<div className="chips skillList"><button aria-pressed={!skill} onClick={()=>filterSkill('')}>全部技能</button>
  {[...bySkill].map(([key,{tag,ids}])=><button key={key} aria-pressed={skill===key} onClick={()=>filterSkill(skill===key?'':key)}>{tag} · {ids.size}</button>)}</div>}
- {page===2&&<p>优先使用确认过的润色稿，没有润色稿时使用个人贡献。</p>}
+ {page===2&&<><button className="primary" onClick={()=>openResume(null)}><FileText size={18}/>制作岗位简历</button>
+ <p>优先使用确认过的润色稿，没有润色稿时使用个人贡献。</p></>}
  <section className="list">
  {(page?shown:rows.length?rows.slice(0,4):examples).map((x,i)=>{
  const n=kinds.indexOf(x.kind),Icon=icons[n]||FolderKanban
@@ -606,6 +611,7 @@ function App(){
  {page===2&&summary&&<section className="summary"><pre>{summary}</pre><button className="primary" onClick={async()=>{try{await navigator.clipboard.writeText(summary);tell('已复制')}catch{tell('请选中文字手动复制')}}}><Copy/>复制素材</button></section>}
  </>}
  </article></main>
+ {resume!==false&&<Resume initial={resume} close={()=>openResume(false)} ai={{config,headers:localHeaders,receive,Progress}} Modal={Modal}/>}
  {draft&&<Modal close={()=>{if(!busy){cancel();edit(null)}}}><h2>{draft.id?(draft.fromChat?'核对更新':'编辑经历'):'确认经历'}</h2><form onSubmit={e=>{e.preventDefault();if(!thinking&&!busy)save()}}>
  {draft.id&&draft.fromChat&&<section className="rewrite"><b>本次补充 · {draft.title}</b><p>{incoming.body}</p><small>下方是合并稿，保留原日期。请核对个人贡献和简历稿。{config.enabled?'点击 AI 润色会把合并后的经历发给所选模型。':''}</small></section>}
  {draft.id&&<History id={draft.id} version={draft.version}/>}

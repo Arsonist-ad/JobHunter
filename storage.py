@@ -51,10 +51,17 @@ def open_db(path):
 def verify(db):
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
         raise StorageError("数据库校验失败，未切换位置。")
-    for table,columns in TABLES.items():
+    tables = TABLES.copy()
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'").fetchone():
+        tables["jobs"] = {"id", "payload"}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='matching'").fetchone():
+        tables["matching"] = {"id","payload"}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='resumes'").fetchone():
+        tables["resumes"] = {"job","number","revision","created","payload"}
+    for table,columns in tables.items():
         if not columns.issubset(row[1] for row in db.execute(f"PRAGMA table_info({table})")):
             raise StorageError("资料库结构不兼容，未切换位置。")
-    return tuple(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in TABLES)
+    return tuple(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in tables)
 
 
 def copy_database(source, target):

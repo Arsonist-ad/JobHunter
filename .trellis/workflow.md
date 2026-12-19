@@ -185,7 +185,7 @@ Create new children with `task.py create "<title>" --slug <name> --parent <paren
 <!-- Per-turn breadcrumb: shown when there is no active task (before Phase 1) -->
 
 [workflow-state:no_task]
-JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
+JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。按 docs/reviews.md 查本人及关联 PR 的评论、审核、未解决讨论与测试。新需求查重，计划文件用 --overlap 核对分工。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 当前没有任务。需要新建任务时先确认用户已授权，沿用明确授权的范围。
 日常问答、环境检查和项目体验无需建任务。新需求先给方案，经用户确认后创建任务，已授权的范围内不重复询问。
 复杂改动先用通俗中文说明预期效果，等用户确认方案再实施。
@@ -194,7 +194,7 @@ JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换�
 <!-- Per-turn breadcrumb: shown when the active task record cannot be read. -->
 
 [workflow-state:task_error]
-JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
+JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。按 docs/reviews.md 查本人及关联 PR 的评论、审核、未解决讨论与测试。新需求查重，计划文件用 --overlap 核对分工。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 The active task record could not be read. Do not create or activate another task.
 Inspect the task directory named above and repair its task.json. It must be a valid JSON object with a non-empty status.
 Preserve existing task fields and artifacts. If the correct status cannot be determined safely, ask the user before reconstructing the record.
@@ -211,7 +211,7 @@ Preserve existing task fields and artifacts. If the correct status cannot be det
 <!-- Per-turn breadcrumb: shown throughout Phase 1 (status='planning') -->
 
 [workflow-state:planning]
-JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
+JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。按 docs/reviews.md 查本人及关联 PR 的评论、审核、未解决讨论与测试。新需求查重，计划文件用 --overlap 核对分工。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Load `trellis-brainstorm`; stay in planning.
 Lightweight: `prd.md` can be enough. Complex: finish `prd.md`, `design.md`, and `implement.md`; ask for review before `task.py start`.
 Multi-deliverable scope: consider a parent task plus independently verifiable child tasks; dependencies must be written in child artifacts, not implied by tree position.
@@ -225,7 +225,7 @@ Sub-agent mode: curate `implement.jsonl` and `check.jsonl` as spec/research mani
      into a sub-agent. -->
 
 [workflow-state:planning-inline]
-JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
+JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。按 docs/reviews.md 查本人及关联 PR 的评论、审核、未解决讨论与测试。新需求查重，计划文件用 --overlap 核对分工。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Load `trellis-brainstorm`; stay in planning.
 Lightweight: `prd.md` can be enough. Complex: finish `prd.md`, `design.md`, and `implement.md`; ask for review before `task.py start`.
 Multi-deliverable scope: consider a parent task plus independently verifiable child tasks; dependencies must be written in child artifacts, not implied by tree position.
@@ -246,7 +246,7 @@ Inline mode: skip jsonl curation; Phase 2 reads artifacts/specs via `trellis-bef
 Sub-agent dispatch protocol applies to all platforms and all sub-agents, including native Codex `SubagentStart` context injection with child-side pull fallback, class-2 Gemini/Qoder/Copilot/Reasonix/Trae/Grok/Kimi Code, hook-backed ZCode/Snow, and `trellis-research`: every dispatch prompt starts with `Active task: <task path from task.py current>` before role-specific instructions. On Grok Build, use `spawn_subagent` with `subagent_type` set to the Trellis agent name (e.g. `trellis-implement`). On Kimi Code, dispatch the built-in `coder` / `explore` sub-agent with the matching `.kimi-code/skills/trellis-<role>/SKILL.md` instructions.
 
 [workflow-state:in_progress]
-JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
+JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。按 docs/reviews.md 查本人及关联 PR 的评论、审核、未解决讨论与测试。新需求查重，计划文件用 --overlap 核对分工。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Tools: `trellis-implement` / `trellis-research` are sub-agent types only (Task/Agent tool, NOT Skill; there is no skill by these names). `trellis-update-spec` is a skill. `trellis-check` exists as both; prefer the Agent form when verifying after code changes.
 Flow: `trellis-implement` -> `trellis-check` -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Main-session default: dispatch implement/check sub-agents. Sub-agent self-exemption: if already running as `trellis-implement`, do NOT spawn another `trellis-implement` or `trellis-check`; if already running as `trellis-check`, do NOT spawn another `trellis-check` or `trellis-implement`. Dispatch is main session only.
@@ -259,7 +259,7 @@ Dispatch prompt starts with `Active task: <task path from task.py current>`. Rea
      instead of dispatching sub-agents. -->
 
 [workflow-state:in_progress-inline]
-JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
+JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。按 docs/reviews.md 查本人及关联 PR 的评论、审核、未解决讨论与测试。新需求查重，计划文件用 --overlap 核对分工。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Flow: `trellis-before-dev` -> edit -> `trellis-check` -> validation -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Do not dispatch implement/check sub-agents in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
@@ -282,7 +282,7 @@ Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, p
      channel as the live blocks. -->
 
 [workflow-state:completed]
-JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
+JobHunter：首次进入必读 docs/start-here.md。新会话首次开工或换任务时运行 scripts/preflight.py --sync，核对后按需 --prepare。按 docs/reviews.md 查本人及关联 PR 的评论、审核、未解决讨论与测试。新需求查重，计划文件用 --overlap 核对分工。闲聊跳过，勿逐条联网。每个 PR 须由维护者单独审核批准。
 Code committed. Run `/trellis:finish-work`; if dirty, return to Phase 3.4 first.
 [/workflow-state:completed]
 

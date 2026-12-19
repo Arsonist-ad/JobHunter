@@ -4,7 +4,6 @@ import {ArrowRight,Check,ChevronDown,ChevronRight,CornerDownRight,Plus,Quote,Rot
 const empty={picks:[],note:''}
 
 function answer(value=empty){
- // 多选项属于同一组，另起分句保留补充文本的主语边界。
  return value.skip?'':[value.picks.join('、'),value.note.trim()].filter(Boolean).join('；')
 }
 
@@ -19,9 +18,11 @@ function visibleQuestions(questions,answers){
 }
 
 export function answeredTurns({questions,answers}){
- return visibleQuestions(questions,answers).map(q=>({
-   key:'ai',question:q.question,answer:answer(answers.get(q.id))
- })).filter(turn=>turn.answer)
+ return visibleQuestions(questions,answers).map(q=>{
+   const value=answers.get(q.id)||empty
+   // answer 用于展示和保存原话。本地整理还需区分勾选项与自由补充。
+   return {key:'ai',question:q.question,answer:answer(value),picks:value.picks,note:value.note.trim()}
+ }).filter(turn=>turn.answer)
 }
 
 function Question({q,index,value=empty,change,folded,fold}){

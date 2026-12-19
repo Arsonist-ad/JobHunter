@@ -17,7 +17,8 @@ export function classify(text) {
 export function interview(kind, turns) {
   const first = turns[0].answer
   const text = turns.map(t => t.answer).filter(Boolean).join('\n')
-  const split = s => s.split(/[，。！？；\n]/).map(v=>v.trim()).filter(Boolean)
+  // 英文逗号在数字之间时保留，例如 1,200。
+  const split = s => s.split(/[，。！？；;\r\n]|(?<!\d),|,(?!\d)/).map(v=>v.trim()).filter(Boolean)
   const clauses = split(text)
   const teamPart = s => /我们|团队|全组|小组|队友/.test(s)
   const otherPart = s => /(?:^|由|而|是)(?:其[他余](?:人|成员|同学|同事)|别人|他人|同伴|同事|同学|[他她]们?负责)/.test(s)
@@ -27,16 +28,18 @@ export function interview(kind, turns) {
     || withTool.test(s)
   )
   const mine = turns.filter(t=>t.key!=='ai').flatMap(t=>split(t.answer)).find(s=>!teamPart(s) && action(s))
-  // 题干只用于判断短回答的归属，不能把题干或项目进展写成个人贡献。
-  const surveyWork = turns.filter(t=>t.key==='ai').flatMap(({question,answer})=>{
+  // 题干只为勾选项提供归属。自由文本逐句确认主语和行动，其他内容保留在原文。
+  const selfAction = s => withTool.test(s) ||
+    /^由?(我本人|本人|我|个人)(主要|具体|独立|亲自|还|也)?(负责|承担|参与|担任|完成|设计|开发|制作|组织|编写|整理|做了).+/.test(s)
+  const confirmed = s => !teamPart(s) && !otherPart(s) &&
+    !/不确定|待确认|不清楚|无法确认|没有参与|未参与|不负责|不涉及/.test(s)
+  const surveyWork = turns.filter(t=>t.key==='ai').flatMap(({question,answer,picks=[],note=answer})=>{
     const role = /你(?!们)|本人|个人/.test(question)
       && /负责|分工|职责|承担|参与|做了|做过|完成了|贡献|担任/.test(question)
       && !/进展|进度|反馈|效果|结果|获奖/.test(question)
-    return split(answer).filter(s=>{
-      // 明确属于他人的分工只留在原文，不能因题干询问本人就归入个人贡献。
-      if(teamPart(s) || otherPart(s))return false
-      return role || (/^(我|本人|个人|负责)/.test(s) && action(s))
-    })
+    const selected = picks.filter(s=>confirmed(s) && (role || selfAction(s)))
+    const written = split(note).filter(s=>confirmed(s) && selfAction(s))
+    return [selected.join('、'),...written]
   })
   const answered = key => turns.find(t=>t.key===key)
   const result = /获奖|拿了|等奖|省[一二三]|国[一二三]|交付|上线|发布了|入围|完成了|反馈|考了|\d+\s*(分|人|名|%|％)|还没出|未获奖/.test(text)

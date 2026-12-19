@@ -19,6 +19,10 @@ npm run build
 
 Codex 请直接打开含 `AGENTS.md` 的仓库根目录。审阅 [.codex/hooks.json](.codex/hooks.json) 和其中的脚本。使用支持 Hooks 的 Codex CLI 时，检查本机 `python --version`，在 `/hooks` 里逐项查看并仅批准信任的命令。若不可用，直接读取 AGENTS.md、当前任务和相关规范也能协作。Hook 仅补充本地上下文，不拉取或上传代码。参考 [Trellis 平台说明](https://docs.trytrellis.app/advanced/multi-platform.md)。
 
+## 收到反馈怎么办
+
+助手开工时按 [团队反馈](docs/reviews.md) 核对待办。维护者可以用「请修改」「建议」「提问」开头，说明用户会遇到什么、如何复现、期望什么结果。作者确认后修复，获准推送到原分支即可更新原 PR。发布回复和复审另行授权。
+
 ## 开始任务
 
 1. 先看远端分支、打开的 PR 和任务负责人。重叠时先商定谁改哪个文件。一个任务一个分支。已有工作要继续时切回原分支。

@@ -72,6 +72,13 @@ assert adapter.parse(json.dumps(dict(questions=questions)),survey_ctx)["question
 legacy=dict(question="你负责什么？",title="项目",mine="",team="",polished="",skills=[])
 assert adapter.parse(json.dumps(legacy),{})==legacy
 assert "questions" not in adapter.reply_schema({"finish":True})["required"]
+for context,module in [
+    ({"description":"负责排版"},adapter.job_parser),
+    ({"requirement":"排版","contributions":["我负责排版"]},adapter.matching),
+    ({"requirement":"排版","contribution":"我负责排版"},adapter.resumes),
+]:
+    assert adapter.task_prompt(context)==module.PROMPT
+    assert adapter.reply_schema(context)["properties"]==module.PROPERTIES
 with patch.object(adapter.shutil,"which",return_value="mock-codex"), patch.object(adapter.subprocess,"run",
         return_value=adapter.subprocess.CompletedProcess([],0,b"Logged in using ChatGPT",b"")):
     def fake_questions(args, folder, env, message, emit):
@@ -349,6 +356,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.get_by_text("负责公众号排版。",exact=True).wait_for()
     assert len(Fixture.calls)==2 and Fixture.calls[-1]["finish"]
     assert [t["answer"] for t in Fixture.calls[-1]["turns"]]==["帮社团做了公众号","排版"]
+    assert set(Fixture.calls[-1]["turns"][1])=={"key","question","answer"}
     assert "线上" not in json.dumps(Fixture.calls[-1],ensure_ascii=False)
     click("返回修改回答")
     page.set_viewport_size({"width":1280,"height":850})
@@ -482,9 +490,17 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert len(Fixture.calls)==before_calls
 
     # 同一分工题中的选项、团队反馈和他人分工，分别核对保存后的简历素材。
+    ai_requests=[]
+    page.on("request",lambda req: ai_requests.append(req.method) if req.url==start.ORIGIN+"/ai" else None)
     for title,pick,note,mine,team in [
         ("公众号团队反馈","排版","团队收到好评","排版","团队收到好评"),
         ("公众号多人分工","","我负责排版，其他人负责采访","我负责排版",""),
+        ("公众号另一位同学","","我负责排版，另一位同学负责采访","我负责排版",""),
+        ("公众号我的同学","","我负责排版，我的同学负责采访","我负责排版",""),
+        ("公众号英文逗号","","我负责排版,其他人负责采访","我负责排版",""),
+        ("公众号多行补充","排版","采访待确认;我负责校对\n撰稿；老师审核","排版；我负责校对",""),
+        ("公众号阅读数据","","我整理了1,200条记录,采访分工不清楚","我整理了1,200条记录",""),
+        ("公众号未确认","","排版，暂不确定是谁负责采访","",""),
     ]:
         click("成长首页")
         page.get_by_role("button",name="配置 AI").click()
@@ -500,6 +516,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
             click(pick)
         page.locator("#survey-work").get_by_role("button",name="其他").click()
         page.get_by_label("其他回答").fill(note)
+        before_requests=len(ai_requests)
         page.get_by_role("button",name="AI 已启用").click()
         click("清除 AI 配置")
         page.get_by_text("配置 AI").wait_for()
@@ -513,9 +530,36 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.locator("dialog").wait_for(state="detached")
         page.reload()
         click("简历素材")
-        page.get_by_role("checkbox",name="选择"+title,exact=True).check()
-        assert page.locator("pre").inner_text()==title+"\n• "+mine
+        saved=next(r for r in records() if r["title"]==title)
+        assert note in saved["body"] and saved["mine"]==mine and saved["team"]==team
+        choice=page.get_by_role("checkbox",name="选择"+title,exact=True)
+        if mine:
+            choice.check()
+            assert page.locator("pre").inner_text()==title+"\n• "+mine
+        else:
+            expect(choice).to_be_disabled()
+            expect(page.locator("pre")).to_have_count(0)
         assert len(Fixture.calls)==before_calls
+        assert len(ai_requests)==before_requests
+
+    # 确认保存的分工能作为岗位证据进入简历，不带入其他人的采访。
+    response=page.request.post(start.ORIGIN+"/jobs",headers={"Origin":start.ORIGIN,"X-Library":start.locations.version},
+                               data={"title":"社团编辑","duties":"图文排版"})
+    assert response.ok
+    click("岗位库")
+    click("人岗匹配")
+    evidence=page.get_by_label("公众号英文逗号",exact=True)
+    evidence.click()
+    expect(evidence).to_be_checked()
+    rid=next(r["id"] for r in records() if r["title"]=="公众号英文逗号")
+    page.get_by_label("关联经历 图文排版").select_option(str(rid))
+    expect(page.locator(".matchCard blockquote")).to_have_text("公众号英文逗号 我负责排版",use_inner_text=True)
+    click("预览简历素材")
+    expect(page.locator(".matchPop blockquote")).to_have_text("公众号英文逗号 我负责排版",use_inner_text=True)
+    click("制作岗位简历")
+    click("编辑岗位稿")
+    expect(page.get_by_label("简历表述 1",exact=True)).to_have_value("我负责排版")
+    assert len(ai_requests)==before_requests and len(Fixture.calls)==before_calls
 
     def fake_codex(args,**kw):
         if args[1:] == ["login","status"]:
