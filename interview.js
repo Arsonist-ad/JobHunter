@@ -14,6 +14,31 @@ export function classify(text) {
   return '项目'
 }
 
+const selfStart = /^由?(我本人|本人|我|个人)(主要|具体|独立|亲自|还|也)?(负责|承担|参与|担任|完成|设计|开发|制作|组织|编写|整理|做了)(?=.)/
+const assignment = /负责|承担|担任|主导|接手|交给|由[^由]+(?:负责|承担|完成|处理|执行|做)/
+
+// 先按分工切分。“排版、校对”仍是一项回答，“排版、小王负责采访”要分开核对。
+function splitAssignments(clause) {
+  const parts = clause.split(/(、|但是?|而|[（(])/)
+  const groups = [parts[0]]
+  for (let i=1; i<parts.length; i+=2) {
+    const next = parts[i+1]
+    if (assignment.test(next)) groups.push(next)
+    else groups[groups.length-1] += parts[i]+next
+  }
+  return groups.map(s=>s.trim())
+}
+
+function personalWork(s) {
+  const start = s.match(selfStart)?.[0].length ?? 0
+  const next = s.slice(start).search(assignment)
+  if (next<0) return s
+  // 同一段还有分工时，只采纳空格隔开的本人部分。边界不清就留在原文中。
+  const before = s.slice(0,start+next).trimEnd()
+  const boundary = before.search(/\s/)
+  return boundary<0 ? '' : before.slice(0,boundary)
+}
+
 export function interview(kind, turns) {
   const first = turns[0].answer
   const text = turns.map(t => t.answer).filter(Boolean).join('\n')
@@ -29,8 +54,7 @@ export function interview(kind, turns) {
   )
   const mine = turns.filter(t=>t.key!=='ai').flatMap(t=>split(t.answer)).find(s=>!teamPart(s) && action(s))
   // 题干只为勾选项提供归属。自由文本逐句确认主语和行动，其他内容保留在原文。
-  const selfAction = s => withTool.test(s) ||
-    /^由?(我本人|本人|我|个人)(主要|具体|独立|亲自|还|也)?(负责|承担|参与|担任|完成|设计|开发|制作|组织|编写|整理|做了).+/.test(s)
+  const selfAction = s => withTool.test(s) || selfStart.test(s)
   const confirmed = s => !teamPart(s) && !otherPart(s) &&
     !/不确定|待确认|不清楚|无法确认|没有参与|未参与|不负责|不涉及/.test(s)
   const surveyWork = turns.filter(t=>t.key==='ai').flatMap(({question,answer,picks=[],note=answer})=>{
@@ -38,7 +62,8 @@ export function interview(kind, turns) {
       && /负责|分工|职责|承担|参与|做了|做过|完成了|贡献|担任/.test(question)
       && !/进展|进度|反馈|效果|结果|获奖/.test(question)
     const selected = picks.filter(s=>confirmed(s) && (role || selfAction(s)))
-    const written = split(note).filter(s=>confirmed(s) && selfAction(s))
+    const written = split(note).flatMap(splitAssignments).map(personalWork)
+      .filter(s=>confirmed(s) && selfAction(s))
     return [selected.join('、'),...written]
   })
   const answered = key => turns.find(t=>t.key===key)
