@@ -7,6 +7,7 @@ import Home from './Home'
 import Applications from './Applications'
 import Resume,{confirmRemoval} from './Resume'
 import {prompts,classify,interview} from './interview'
+import {Survey,answeredTurns} from './Survey'
 import {tags,suggestions,related,combine} from './experience'
 
 const kinds=['课程','项目','实习','比赛','活动']
@@ -239,7 +240,7 @@ function Config({config,apply,count,exportRows,turnCount,share}){
  <Storage config={config} count={count} exportRows={exportRows}/>
  <p>追问和润色会把当前经历、问答或旧稿发给所选服务，可能消耗额度。{share?'你已允许同时发送基本资料。':'基本资料仅保存在本机。'}</p>
  <div className="config">
- {turnCount>0&&<small>已保留本条经历的 {turnCount} 轮问答。下次发送时，所选服务会收到这些问答和你的新回答，不包含其他档案。</small>}
+ {turnCount>0&&<small>已保留本条经历的内容。下次发送时，所选服务会收到本次描述和已答内容，不包含其他档案。</small>}
  <div className="chips">{[['api','API Key'],['codex','本机 Codex']].map(([id,label])=><button key={id} aria-pressed={form.provider===id} onClick={()=>change({...form,provider:id})}>{label}</button>)}</div>
  {codex?<div className="rewrite"><b>{config.codexAvailable?'已检测到 Codex CLI':'未检测到 Codex CLI'}</b>
  <label>模型版本<select value={version} onChange={e=>versionSelect(e.target.value)}>
@@ -403,6 +404,7 @@ function App(){
  const [entry,enter]=useState(null)
  function nav(i,route=null){enter(route);go(i);search('');pick('全部');filterSkill('')}
  const [topic,setTopic]=useState(''),[turns,setTurns]=useState([])
+ const [sheet,setSheet]=useState(null)
  const [config,configure]=useState(defaults),[ai,setAI]=useState(null)
  useEffect(()=>{
    fetch('/config').then(r=>{if(!r.ok)throw Error();return r.json()})
@@ -433,7 +435,7 @@ function App(){
    if(controller.current)return
    const request=new AbortController()
    controller.current=request;loading(true);warn('')
-   labelTask(context.facts?'润色简历表达':context.finish?'生成经历草稿':'梳理经历与判断追问')
+   labelTask(context.facts?'润色简历表达':context.finish?'生成经历草稿':'根据经历生成整页问题')
    report('正在连接本地服务')
    track(u=>({...u,calls:u.calls+1}))
    try{
@@ -444,6 +446,20 @@ function App(){
      if(controller.current===request){
        const {tokens,...draft}=result
        if(Number.isInteger(tokens))track(u=>({...u,tokens:u.tokens+tokens,reports:u.reports+1}))
+       if(context.survey){
+         const items=draft.questions
+         if(!Array.isArray(items)||items.length>6||items.some(q=>!q||typeof q.id!=='string'||
+           typeof q.question!=='string'||!['single','multiple','text'].includes(q.type)||
+           !Array.isArray(q.options)||q.options.some(v=>typeof v!=='string')||
+           typeof q.dependsOn!=='string'||typeof q.when!=='string')){
+           throw Error('问卷格式不兼容，请确认页面和本地服务已更新。')
+         }
+         if(items.length){done({questions:items});return}
+       }
+       if(!Array.isArray(draft.skills)||draft.skills.some(v=>typeof v!=='string')||
+          ['title','mine','team','polished'].some(k=>typeof draft[k]!=='string')||!draft.polished.trim()){
+         throw Error('未收到完整的经历草稿，请检查模型回复格式。')
+       }
        done({...draft,skills:draft.skills.join('、')})
      }
    }catch(e){if(!request.signal.aborted)warn(e instanceof TypeError?'无法连接本地服务，请检查 A 是否正在运行。':e.message)}
@@ -457,17 +473,36 @@ function App(){
  }
  const feedback=thinking?<Progress stage={stage} cancel={cancel} config={config} task={task}/>:problem&&<p role="alert">{problem} 内容已保留，可以重试。</p>
  const box=useRef(null)
- const session=ai || (turns.length ? interview(topic,turns) : null)
+ const filling=!!sheet&&!ai
+ const responses=sheet?answeredTurns(sheet):[]
+ const session=ai || (!sheet&&turns.length ? interview(topic,turns) : null)
  const question=session ? session.next?.question : topic ? prompts[topic][0] : ''
  useEffect(()=>{
-   if(!page && (topic||session)) {
+   if(!page&&sheet){
+     document.querySelector(filling?'.survey':'.composer')?.scrollIntoView({block:'start'})
+   }else if(!page && (topic||session)) {
      box.current?.focus({preventScroll:true})
      document.querySelector('.composer')?.scrollIntoView({block:'nearest'})
    }
- },[topic,turns,page])
+ },[topic,turns,page,filling])
  function start(){
    nav(0)
    requestAnimationFrame(()=>box.current?.focus())
+ }
+ function showRecord(kind,all,{title,mine,team,skills,polished}){
+   setAI({record:{kind,title:title||all[0].answer.slice(0,32),mine,team,skills,polished,
+     body:all.map(t=>t.answer).filter(Boolean).join('\n')}})
+ }
+ function preview(){
+   if(thinking||changing)return
+   const all=[...turns,...responses]
+   if(!config.enabled){
+     const {record}=interview(topic,all)
+     showRecord(topic,all,{...record,skills:'',polished:''})
+     return
+   }
+   const messages=all.map(({key,question,answer})=>({key,question,answer}))
+   ask({kind:topic,turns:messages,finish:true},result=>showRecord(topic,all,result))
  }
  function send(skip=false,finish=false){
    if(thinking||changing)return
@@ -477,18 +512,15 @@ function App(){
    const updated=finish&&!answer?turns:[...turns,{key:session?.next?.key||'body',question,answer}]
    function accept(){setTopic(kind);setTurns(updated);type('')}
    if(!config.enabled){setAI(null);accept();return}
-   ask({kind,turns:updated,finish:finish||updated.length>=4},result=>{
-     const {question:follow,...record}=result
-     record.body=updated.map(t=>t.answer).filter(Boolean).join('\n')
-     record.kind=kind
-     record.title ||= updated[0].answer.slice(0,32)
-     setAI({next:follow?{key:'ai',question:follow}:null,record})
+   ask({kind,turns:updated,finish,survey:!finish},result=>{
+     if(result.questions?.length)setSheet({questions:result.questions,answers:new Map()})
+     else showRecord(kind,updated,result)
      accept()
    })
  }
  function reset(){
    if((turns.length||input)&&!confirm('结束这次记录？未保存的内容将被清空。'))return
-   cancel();setAI(null);setTurns([]);type('');setTopic('')
+   cancel();setSheet(null);setAI(null);setTurns([]);type('');setTopic('')
  }
  async function save(del=false){
    wait(true)
@@ -501,7 +533,7 @@ function App(){
       return
     }
     if(!r.ok)throw Error()
-    if(draft.fromChat){setAI(null);setTurns([]);setTopic('');type('')}
+    if(draft.fromChat){setSheet(null);setAI(null);setTurns([]);setTopic('');type('')}
     if(del)choose(selected.filter(id=>id!==draft.id))
     edit(null);nav(page);await load();tell(del?'已删除':draft.id?'已更新经历':'已保存到经历库')
    }catch{alert('保存失败，请检查本地服务和必填内容。')}
@@ -534,24 +566,39 @@ function App(){
  <button disabled={thinking||changing} onClick={()=>show(true)}><HardDrive size={18}/>本地存储</button></div></header>
  <article>{error&&<p role="alert">{error}</p>}
  {page===0&&<>
+ {filling?<Survey sheet={sheet} setSheet={value=>{warn('');setSheet(value)}} topic={topic}
+   description={turns.map(t=>t.answer).filter(Boolean).join('\n')} enabled={config.enabled}
+   controls={<Controls config={config} update={update} open={()=>show(true)}/>} feedback={feedback}
+   thinking={thinking} changing={changing} finish={preview} reset={reset}/>:<>
+ {!sheet&&<>
  <Home headers={localHeaders} count={rows.length} nav={nav} record={start} resume={openResume} refresh={resume}/>
  <h2 className="recordTitle">记录成长</h2>
+ </>}
  <section className="composer">
  {session&&<div className="line"><b>{topic}记录</b><button onClick={reset}>结束记录<X size={16}/></button></div>}
  {turns.map((t,i)=><div className="turn" key={i}>{t.question&&<p>{t.question}</p>}<div>{t.answer||'已跳过'}</div></div>)}
+ {sheet&&<><details className="survey-summary"><summary>查看本次回答</summary>
+   {responses.map(t=><p key={t.question}>{t.question}<br/>{t.answer}</p>)}
+   {!responses.length&&<p>本次仅使用原始描述。</p>}</details>
+   <button onClick={()=>{warn('');setAI(null)}}><PenLine size={16}/>返回修改回答</button></>}
  <div aria-live="polite">{question&&<div className="question"><Flower size={20}/>{question}</div>}</div>
  {!draft&&feedback}
- {session&&!session.next?<>{ai&&<div className="rewrite"><b>简历表达建议</b><p>{ai.record.polished}</p><small>{ai.record.skills}</small></div>}
+ {session&&!session.next?<>{ai&&<div className="rewrite">
+ {sheet&&<>{ai.record.mine&&<div>个人分工 · {ai.record.mine}</div>}{ai.record.team&&<div>团队成果 · {ai.record.team}</div>}</>}
+ {ai.record.polished&&<><b>简历表达建议</b><p>{ai.record.polished}</p><small>{ai.record.skills}</small>
+ {sheet&&<button onClick={async()=>{try{await navigator.clipboard.writeText(ai.record.polished);tell('已复制草稿')}catch{tell('请选中文字手动复制')}}}><Copy size={16}/>复制草稿</button>}</>}</div>}
  <LinkRecord rows={rows} record={incoming} review={review}/>
  <div className="line"><p>{rows.length?'也可以单独保存为新经历。':'已经整理好了，确认后才会保存。'}</p><button className="primary" onClick={()=>review()}>{rows.length?'核对新经历':'核对经历'}<ArrowRight size={18}/></button></div></>:!thinking&&<>
  {session&&config.enabled&&<button onClick={()=>send(false,true)}>直接生成润色稿</button>}
+ {!session&&config.enabled&&<small>发送后，AI 会一次生成需要补充的问题。信息完整时直接生成草稿。</small>}
  <textarea ref={box} maxLength={4000} aria-label={session?'回答问题':'经历描述'} placeholder={question?'写下你的回答，Shift + 回车换行…':'最近做了什么？聊聊你的课程、项目或实习…'} value={input} onChange={e=>type(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();if(!e.repeat)send()}}}/>
  {!session&&input.trim()&&<LinkRecord quick rows={rows} record={incoming} review={review}/>}
  <div className="line actions">{session?<button disabled={!!input.trim()} onClick={()=>send(true)}>跳过这个问题</button>:<div className="chips">{kinds.map((k,i)=>{const Icon=icons[i];return <button key={k} aria-pressed={topic===k} onClick={()=>setTopic(topic===k?'':k)}><Icon size={17}/>{k}</button>})}</div>}
  <fieldset className="modelbar" disabled={changing}><Controls config={config} update={update} open={()=>show(true)}/>
  <button className="send" aria-label="发送" disabled={!input.trim()} onClick={()=>send()}><ArrowUp/></button></fieldset></div></>}</section>
+ </>}
  {config.enabled&&<div className="meter"><small>本页已请求 {usage.calls} 次{usage.reports>0&&'（其中 '+usage.reports+' 次报告共 '+usage.tokens+' tokens）'}</small></div>}</>}
- {page===4?<Applications entry={entry} ai={{config,Progress,receive}} Modal={Modal} headers={localHeaders} jobs={()=>nav(3)} review={body=>edit({...blank(),body})}/>:page===3?<Jobs create={entry?.create} Modal={Modal} headers={localHeaders} tell={tell} ai={{config,headers:localHeaders,receive,Progress,graduation:profile?.graduation,openResume}}/>:<>
+ {page===4?<Applications entry={entry} ai={{config,Progress,receive}} Modal={Modal} headers={localHeaders} jobs={()=>nav(3)} review={body=>edit({...blank(),body})}/>:page===3?<Jobs create={entry?.create} Modal={Modal} headers={localHeaders} tell={tell} ai={{config,headers:localHeaders,receive,Progress,graduation:profile?.graduation,openResume}}/>:!(page===0&&filling)&&<>
  <div className="line heading"><h2>{page===0?(rows.length?'最近记录':'示例经历'):page===1?'全部经历 · '+rows.length:'选择个人贡献'}</h2>
  {!page&&rows.length>0?<button onClick={()=>nav(1)}>查看全部<ArrowRight size={17}/></button>:!page?<small>点击示例，试着改写</small>:<button onClick={()=>start('')}><Plus size={18}/>新增经历</button>}</div>
  {page===1&&<div className="line filter"><Search/><input placeholder="搜索经历或关键词" value={q} onChange={e=>search(e.target.value)}/><select aria-label="筛选类别" value={filter} onChange={e=>pick(e.target.value)}>{['全部',...kinds].map(k=><option key={k}>{k}</option>)}</select></div>}
