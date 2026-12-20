@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {House,Layers,FileText,Plus,ArrowUp,ArrowRight,Settings,HardDrive,Search,GraduationCap,Trophy,BriefcaseBusiness,Users,FolderKanban,ChevronRight,X,Trash2,Copy,Check,Download,PenLine,Flower,CodeXml,CalendarDays} from 'lucide-react'
 import './style.css'
 import Jobs from './Jobs'
+import Home from './Home'
 import Applications from './Applications'
 import Resume,{confirmRemoval} from './Resume'
 import {prompts,classify,interview} from './interview'
@@ -399,7 +400,8 @@ function App(){
  }
  useEffect(()=>{load()},[])
  useEffect(()=>{const timer=setTimeout(()=>tell(''),2500);return ()=>clearTimeout(timer)},[note])
- function nav(i){go(i);search('');pick('全部');filterSkill('')}
+ const [entry,enter]=useState(null)
+ function nav(i,route=null){enter(route);go(i);search('');pick('全部');filterSkill('')}
  const [topic,setTopic]=useState(''),[turns,setTurns]=useState([])
  const [config,configure]=useState(defaults),[ai,setAI]=useState(null)
  useEffect(()=>{
@@ -532,8 +534,8 @@ function App(){
  <button disabled={thinking||changing} onClick={()=>show(true)}><HardDrive size={18}/>本地存储</button></div></header>
  <article>{error&&<p role="alert">{error}</p>}
  {page===0&&<>
- <section className="hero"><div><div className="today"><CalendarDays size={18}/>{new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}</div>
- <h1>今天，记录一点成长</h1><p>从一件小事开始，慢慢积累你的简历素材。</p></div></section>
+ <Home headers={localHeaders} count={rows.length} nav={nav} record={start} resume={openResume} refresh={resume}/>
+ <h2 className="recordTitle">记录成长</h2>
  <section className="composer">
  {session&&<div className="line"><b>{topic}记录</b><button onClick={reset}>结束记录<X size={16}/></button></div>}
  {turns.map((t,i)=><div className="turn" key={i}>{t.question&&<p>{t.question}</p>}<div>{t.answer||'已跳过'}</div></div>)}
@@ -549,7 +551,7 @@ function App(){
  <fieldset className="modelbar" disabled={changing}><Controls config={config} update={update} open={()=>show(true)}/>
  <button className="send" aria-label="发送" disabled={!input.trim()} onClick={()=>send()}><ArrowUp/></button></fieldset></div></>}</section>
  {config.enabled&&<div className="meter"><small>本页已请求 {usage.calls} 次{usage.reports>0&&'（其中 '+usage.reports+' 次报告共 '+usage.tokens+' tokens）'}</small></div>}</>}
- {page===4?<Applications ai={{config,Progress,receive}} Modal={Modal} headers={localHeaders} jobs={()=>nav(3)} review={body=>edit({...blank(),body})}/>:page===3?<Jobs Modal={Modal} headers={localHeaders} tell={tell} ai={{config,headers:localHeaders,receive,Progress,graduation:profile?.graduation,openResume}}/>:<>
+ {page===4?<Applications entry={entry} ai={{config,Progress,receive}} Modal={Modal} headers={localHeaders} jobs={()=>nav(3)} review={body=>edit({...blank(),body})}/>:page===3?<Jobs create={entry?.create} Modal={Modal} headers={localHeaders} tell={tell} ai={{config,headers:localHeaders,receive,Progress,graduation:profile?.graduation,openResume}}/>:<>
  <div className="line heading"><h2>{page===0?(rows.length?'最近记录':'示例经历'):page===1?'全部经历 · '+rows.length:'选择个人贡献'}</h2>
  {!page&&rows.length>0?<button onClick={()=>nav(1)}>查看全部<ArrowRight size={17}/></button>:!page?<small>点击示例，试着改写</small>:<button onClick={()=>start('')}><Plus size={18}/>新增经历</button>}</div>
  {page===1&&<div className="line filter"><Search/><input placeholder="搜索经历或关键词" value={q} onChange={e=>search(e.target.value)}/><select aria-label="筛选类别" value={filter} onChange={e=>pick(e.target.value)}>{['全部',...kinds].map(k=><option key={k}>{k}</option>)}</select></div>}

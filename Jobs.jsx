@@ -42,11 +42,11 @@ function JobForm({draft,setDraft,save,busy,error,duplicate,ai,locked,lock,parser
  </form>
 }
 
-export default function Jobs({Modal,headers,tell,ai}){
+export default function Jobs({Modal,headers,tell,ai,create}){
  const [target,match]=useState(null)
  const [locked,lock]=useState(false),[parserKey,resetParser]=useState(0)
  const [rows,list]=useState(null),[q,search]=useState(''),[kind,filter]=useState(''),[stars,onlyStars]=useState(false)
- const [selected,select]=useState(null),[draft,edit]=useState(null),[removing,remove]=useState(false)
+ const [selected,select]=useState(null),[draft,edit]=useState(create?initial:null),[removing,remove]=useState(false)
  const [busy,wait]=useState(false),[error,fail]=useState(''),[duplicate,warn]=useState(false)
  async function load(signal){
    try{

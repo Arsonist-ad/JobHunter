@@ -3,12 +3,12 @@ import {Plus,RefreshCw,CalendarDays,FileText,PenLine,Trash2} from 'lucide-react'
 import './applications.css'
 import Practice from './Practice'
 
-function localDay(){
+export function localDay(){
  const now=new Date()
  return new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10)
 }
 const caption=r=>[r.company,r.title].filter(Boolean).join(' · ')
-const active=r=>!['被拒','主动结束'].includes(r.stage)
+export const active=r=>!['被拒','主动结束'].includes(r.stage)
 function followUp(r,today){
  if(!r.due)return '未定日期'
  if(!active(r)||r.due>today)return r.due
@@ -16,12 +16,12 @@ function followUp(r,today){
 }
 const order=r=>active(r)?r.due||'9999-99-99':'9999-99-99z'
 
-export default function Applications({Modal,headers,jobs,review,ai,quick,onFinish}){
+export default function Applications({Modal,headers,jobs,review,ai,quick,onFinish,entry}){
  const [data,set]=useState(null),[pending,wait]=useState(false),[error,fail]=useState('')
  const [form,edit]=useState(null),[dirty,mark]=useState(false),[html,view]=useState('')
- const [filter,pick]=useState('全部'),[query,search]=useState(''),[today,date]=useState(localDay)
+ const [filter,pick]=useState(entry?.filter||'全部'),[query,search]=useState(''),[today,date]=useState(localDay)
  const [practice,train]=useState(null)
- const library=useRef(null)
+ const library=useRef(null),requested=useRef(entry?.id)
  const rows=data?.rows||[],options=data?.jobs||[]
  const due=r=>active(r)&&r.due&&r.due<=today
  const visible=rows.filter(r=>(filter==='全部'||(filter==='待跟进'?due(r):r.stage===filter))&&
@@ -38,6 +38,12 @@ export default function Applications({Modal,headers,jobs,review,ai,quick,onFinis
      if(action==='practice'){train({...value,row:rows.find(r=>r.id===fields.id)});return}
      if(action==='preview'){view(value.html);return}
      library.current=h;set(value);edit(null);mark(false)
+     if(action==='load'&&requested.current){
+       const found=value.rows.find(r=>r.id===requested.current)
+       requested.current=null
+       if(found)edit(found)
+       else fail('这条投递已删除，请查看最新列表。')
+     }
      if(quick){
        if(action==='save'){onFinish(true);return}
        const job=value.jobs.find(j=>j.id===quick.job)
