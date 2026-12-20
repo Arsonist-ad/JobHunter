@@ -43,3 +43,9 @@ GET /matching 返回当前资料库的岗位要求、个人贡献、选择、事
 ## 岗位简历
 
 /resumes 按资料库隔离。resumes 表按岗位和版本号区分草稿（0）及快照（正数）。在写事务内核对草稿修订号、岗位和素材版本、原话与标题，冲突不得覆盖。导出从已保存快照渲染，转义用户内容、禁止联网和脚本，目录写入独占创建。迁移兼容没有此表的旧库，并核对已有表。回归运行 tests/test_resumes.py 和 tests/resume_smoke.py。
+
+## 投递管理
+
+POST /applications 受本机来源和 X-Library 保护，支持 load、save、preview、delete。applications 表按记录编号保存独立快照，写事务内核对修订号。新建或换岗必须核对岗位版本，简历只能引用同一岗位正版本号或为空。岗位删除后允许更新原记录，保留原名称。预览复用本地转义模板。迁移兼容无此表的旧库。回归见 tests/applications_smoke.py。
+
+投递接口的 practice 仅返回该次投递的练习目录与可选材料。savePractice 每次新增快照，readPractice、deletePractice 同时按投递和练习编号查询。校验投递修订号与资料库标识，保留原练习所用岗位与简历标签。在同一事务内删除投递和所属练习。迁移校验包含 practice_sessions，兼容旧库。tests/journey.py 从空库走完整流程，参数 360 验证窄屏。
