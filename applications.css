@@ -45,3 +45,4 @@ fieldset.practice{min-width:0;border:0;padding:0;margin:0}
 .savedPractice button{padding:10px 6px}
 .practice [role=status]{position:static;transform:none;background:#eee8ff;color:#47347b;padding:9px 12px;border-radius:12px}
 .practiceCount{display:inline-block;margin-left:10px;color:var(--p)}
+.apDuplicate{background:#fff0da;color:#813d00;padding:12px;border-radius:14px}
