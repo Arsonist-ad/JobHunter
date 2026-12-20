@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {ArrowUp,CheckCircle2,Download,FileText,History,Save,Sparkles,X} from 'lucide-react'
+import Applications from './Applications'
 import './resume.css'
 
 async function api(headers,data,signal){
@@ -71,6 +72,7 @@ export default function Resume({initial,close,ai,Modal}){
  const [step,go]=useState(0),[busy,wait]=useState(false),[note,tell]=useState(''),[error,fail]=useState('')
  const [popup,open]=useState(null),[preview,paint]=useState(''),[previewError,warn]=useState(false)
  const [pages,count]=useState(0),[fixed,freeze]=useState(null)
+ const [exported,offer]=useState(null),[register,registering]=useState(false)
  const [ready,rendered]=useState(null)
  const [shown,loaded]=useState(null)
  const {headers}=ai
@@ -82,7 +84,7 @@ export default function Resume({initial,close,ai,Modal}){
    wait(true);fail('');tell('')
    try{
      const loaded=await api(headers,{action:'load',job})
-     set(loaded);edit(loaded.draft||(loaded.jobVersion?blank(loaded):null));mark(false);freeze(null);go(0)
+     offer(null);set(loaded);edit(loaded.draft||(loaded.jobVersion?blank(loaded):null));mark(false);freeze(null);go(0)
    }catch(e){fail(explain(e))}
    finally{wait(false)}
  }
@@ -120,7 +122,7 @@ export default function Resume({initial,close,ai,Modal}){
    return ()=>obs.disconnect()
  },[!!draft])
  function change(patch){
-   edit(d=>({...d,...patch}));mark(true);freeze(null);tell('');fail('')
+   offer(null);edit(d=>({...d,...patch}));mark(true);freeze(null);tell('');fail('')
  }
  function update(id,patch){change({parts:parts.map(p=>p.id===id?{...p,...patch}:p)})}
  function toggle(r,on){change({parts:on?[...parts,part(r)]:parts.filter(p=>p.id!==r.id)})}
@@ -144,6 +146,7 @@ export default function Resume({initial,close,ai,Modal}){
    perform(async()=>{if(dirty&&!changed)await save('draft');await load(job)})
  }
  async function exportFile(toFolder){
+   offer(null)
    const number=fixed||await save('version')
    const result=await api(headers,{action:'export',job:data.id,number,toFolder,folder:data.folder})
    if(toFolder)tell('已写入 '+data.folder+' · '+result.name)
@@ -153,13 +156,14 @@ export default function Resume({initial,close,ai,Modal}){
      setTimeout(()=>URL.revokeObjectURL(url),30000)
      tell('已交给浏览器下载 V'+number+'，请核对下载结果。')
    }
+   if(data.jobVersion)offer({job:data.id,number,version:data.jobVersion})
  }
  function restore(number){
    if(!discard())return
    open(null)
    perform(async()=>{
      const value=await api(headers,{action:'history',job:data.id,number})
-     edit(value);freeze(number);mark(false);go(1)
+     offer(null);edit(value);freeze(number);mark(false);go(1)
      tell('正在查看 V'+number+' · 编辑后可另存为新版本')
    })
  }
@@ -243,11 +247,20 @@ export default function Resume({initial,close,ai,Modal}){
          frame.current.contentWindow.print()
          tell('请在系统打印窗口确认保存结果。')
        })}>系统打印 / 另存 PDF</button>
+       {exported&&fixed===exported.number&&<div className="cvNext">
+         <strong>已投递这份简历？</strong>
+         <small>将带入当前岗位和 V{exported.number}，保存前可核对日期和进度。</small>
+         <button type="button" onClick={()=>registering(true)}>用此版本记录投递</button>
+       </div>}
      </>}
    </fieldset>
    <div className="cvCanvas"><div className="line"><b>简历预览</b><small>{previewError?'预览未更新':!pages||ready!==draft?'排版中…':pages===1?'A4 · 单页':'A4 · 跨页预览'}</small></div>
      <div ref={sheet} className="cvSheet"><iframe title="简历预览" sandbox="allow-same-origin allow-modals" ref={frame} onLoad={()=>{scale();loaded(preview)}} srcDoc={preview}/></div>
    </div></div>}
+   {register&&exported&&<Applications Modal={Modal} headers={headers} quick={exported} onFinish={saved=>{
+     registering(false)
+     if(saved){tell('已记录投递 · V'+exported.number+'，可在投递管理中跟进。');offer(null)}
+   }}/>}
    {popup==='history'&&<Modal close={()=>open(null)}><div className="cvPopup"><h2>历史版本</h2>
      <p>载入为副本，修改后另存。原版本和其他岗位不受影响。</p>
      {!data.history.length&&<small>还没有另存版本。</small>}
