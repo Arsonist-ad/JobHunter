@@ -1,0 +1,47 @@
+.apList{overflow-wrap:anywhere}
+.apTop{background:#ece5ff;border-radius:26px;padding:22px 26px;flex-wrap:wrap}
+.apTop h1{margin:0}
+.apTop p{margin:5px 0;color:var(--muted)}
+.apTools,.apFilters,.apNext{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.apFilters{margin:22px 0;justify-content:space-between}
+.apFilters input{flex:1;min-width:165px;max-width:100%}
+.apList .apRow,.apEmpty{background:white;border:1px solid #e5dfef;border-radius:22px;margin:14px 0;padding:20px}
+.apRow h2{font-size:19px;min-width:0}
+.apRow .tag{flex:none;background:#ece5ff;border:none;padding:6px 12px}
+.apNext{background:#f6f3fc;margin:16px 0 8px;padding:13px;border-radius:14px;color:#514379}
+.apNext span{flex:1;min-width:130px;white-space:pre-wrap}
+.apDue{background:#fff0da;color:#813d00}
+.apRow .apTools>:first-child{margin-right:auto;color:var(--p)}
+.apRow button{padding:9px 6px;font-size:14px}
+.apEmpty{text-align:center;padding:48px 20px;color:var(--muted)}
+.apEmpty svg{margin-bottom:15px}
+.apForm fieldset{display:grid;grid-template-columns:minmax(0,1fr);border:none;min-width:0;margin:0;padding:12px 0 0;gap:12px}
+.apForm label{display:grid;gap:6px;margin:0;min-width:0}
+.apForm :is(input,select,textarea){width:100%;max-width:100%}
+.apList iframe{width:100%;height:66dvh;border:none;margin-top:16px}
+@media(max-width:520px){
+ .apList .apRow,.apTop{padding:16px}
+ .apRow .apTools{gap:3px}
+ .apFilters .chips{gap:6px}
+ .apFilters .chips button{font-size:14px;padding:8px 10px;min-height:40px}
+ .apRow .apTools button{min-height:42px;min-width:40px}
+ .apRow button{padding:10px 4px}
+ .apRow .line{flex-wrap:wrap}
+ .apTools{margin-left:auto}
+}
+@media(max-width:359px){aside nav button{font-size:11px}}
+@media(min-width:801px){aside{overflow-y:auto}}
+.practice,.practice label{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;overflow-wrap:anywhere}
+.practice h2{padding-right:28px}
+.practice textarea,.practice select{width:100%;min-width:0;background:#f0edf7;padding:12px;border-radius:12px}
+.practice summary{cursor:pointer;color:var(--p);padding:6px 0}
+.practice p{white-space:pre-wrap}
+.practice .apNext{display:grid;margin:0}
+fieldset.practice{min-width:0;border:0;padding:0;margin:0}
+.practice .line{flex-wrap:wrap;gap:4px}
+.practice .savedPractice{background:#f0edf7;padding:6px 12px;border-radius:16px}
+.savedPractice .line{border-top:1px solid #ded8ee}
+.savedPractice small{flex:1;min-width:90px}
+.savedPractice button{padding:10px 6px}
+.practice [role=status]{position:static;transform:none;background:#eee8ff;color:#47347b;padding:9px 12px;border-radius:12px}
+.practiceCount{display:inline-block;margin-left:10px;color:var(--p)}

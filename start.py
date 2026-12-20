@@ -18,6 +18,8 @@ import jobs
 import matching
 import resumes
 import resume_pdf
+import applications
+import practice
 from storage import Locations, StorageError, storage_message, open_db
 
 DIST = Path(__file__).resolve().parent / "dist"
@@ -42,6 +44,7 @@ def init_db():
         jobs.ensure_table(db)
         matching.ensure_table(db)
         resumes.ensure_table(db)
+        applications.ensure_table(db)
         db.execute("CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS record_history(
             record_id INTEGER NOT NULL, version INTEGER NOT NULL, replaced_at TEXT NOT NULL,
@@ -198,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             return self.send_data(json.dumps(check_model(form,read_config)).encode())
         if (self.headers.get("Host") != f"{HOST}:{PORT}" or self.headers.get("Origin") != ORIGIN
-                or self.path not in ("/resumes","/resumes/rewrite","/matching","/matching/suggest","/jobs","/jobs/parse","/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
+                or self.path not in ("/practice/suggest","/applications","/resumes","/resumes/rewrite","/matching","/matching/suggest","/jobs","/jobs/parse","/records","/ai","/config","/profile","/storage/select","/storage/apply","/storage/export") or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
         try:
             length = int(self.headers.get("Content-Length","0"))
@@ -209,14 +212,18 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
             if self.path == "/resumes":
                 return self.resume_request(data)
-            if self.path in ("/ai","/jobs/parse","/matching/suggest","/resumes/rewrite"):
+            if self.path in ("/practice/suggest","/ai","/jobs/parse","/matching/suggest","/resumes/rewrite"):
                 rewrite = None
+                exercise = None
                 evidence = None
                 job_text = None
                 if self.headers.get("X-Library") != locations.version:
                     return self.send_data(json.dumps({"error":"资料库已切换，请刷新。"}).encode())
                 streaming = False
                 try:
+                    if self.path == "/practice/suggest":
+                        exercise = practice.context(data)
+                        data = {"revision":data["revision"]}
                     if self.path == "/resumes/rewrite":
                         with locations.lock:
                             if self.headers.get("X-Library") != locations.version or not locations.available():
@@ -260,9 +267,10 @@ class Handler(BaseHTTPRequestHandler):
                     def event(obj):
                         self.wfile.write((json.dumps(obj)+"\n").encode())
                         self.wfile.flush()
-                    result = generate(data,lambda stage:event({"stage":stage}),job_text=job_text,evidence=evidence,rewrite=rewrite)
+                    result = generate(data,lambda stage:event({"stage":stage}),job_text=job_text,evidence=evidence,rewrite=rewrite,exercise=exercise)
                 except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError, StopIteration):
-                    result = {"error":("原文已变化或建议未通过校验，请核对来源或手动编辑。" if self.path == "/resumes/rewrite" else
+                    result = {"error":("无法核对引用，请继续使用本地题目。" if self.path == "/practice/suggest" else
+                                       "原文已变化或建议未通过校验，请核对来源或手动编辑。" if self.path == "/resumes/rewrite" else
                                        "无法核对证据。请刷新资料或手动选择经历。" if self.path == "/matching/suggest" else
                                        "未能核对招聘原句或分类，请手动填写或重试。" if job_text is not None
                                        else "请检查服务地址和配置，或重试。模型需返回完整的 JSON 草稿。")}
@@ -288,6 +296,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data(json.dumps(result).encode())
                 if not locations.available():
                     raise StorageError("资料库不可用，请重新连接磁盘并刷新页面。")
+                if self.path == "/applications":
+                    with closing(open_db(DB)) as db, db:
+                        status, result = applications.handle(db, data)
+                    return self.send_data(json.dumps(result).encode(), status=status)
                 if self.path == "/matching":
                     with closing(open_db(DB)) as db, db:
                         status, result = matching.save(db, data)

@@ -58,6 +58,10 @@ def verify(db):
         tables["matching"] = {"id","payload"}
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='resumes'").fetchone():
         tables["resumes"] = {"job","number","revision","created","payload"}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='applications'").fetchone():
+        tables["applications"] = {"id","payload"}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='practice_sessions'").fetchone():
+        tables["practice_sessions"] = {"id","application","created","phase","payload"}
     for table,columns in tables.items():
         if not columns.issubset(row[1] for row in db.execute(f"PRAGMA table_info({table})")):
             raise StorageError("资料库结构不兼容，未切换位置。")
