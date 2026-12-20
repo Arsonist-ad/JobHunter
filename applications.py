@@ -34,7 +34,10 @@ def snapshot(db):
     counts = dict(db.execute("SELECT application,count(*) FROM practice_sessions GROUP BY application"))
     rows = [dict(json.loads(payload), id=i, practiceCount=counts.get(i, 0)) for i, payload in
             db.execute("SELECT id,payload FROM applications ORDER BY id DESC")]
-    return dict(rows=rows, jobs=options, versions=versions, stages=STAGES)
+    recent = db.execute("SELECT job FROM resumes JOIN jobs ON jobs.id=resumes.job "
+                        "WHERE number=0 ORDER BY resumes.created DESC,resumes.rowid DESC LIMIT 1").fetchone()
+    return dict(rows=rows, jobs=options, versions=versions, stages=STAGES,
+                recent=recent[0] if recent else None)
 
 
 def handle(db, data):
